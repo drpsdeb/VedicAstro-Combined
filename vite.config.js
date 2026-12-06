@@ -1,8 +1,8 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
-export default defineConfig({
-  base: '/VedicAstro-Combined/',
+export default defineConfig(({ mode }) => ({
+  base: mode === 'production' ? '/VedicAstro-Combined/' : '/',
   plugins: [react()],
   server: {
     proxy: {
@@ -14,4 +14,4 @@ export default defineConfig({
       }
     }
   }
-})
+}))

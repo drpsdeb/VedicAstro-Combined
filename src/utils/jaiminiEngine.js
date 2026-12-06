@@ -1,6 +1,8 @@
 // ============================================================================
-// 🔮 JAIMINI ASTROLOGY ENGINE - CHARA KARAKAS
+// 🔮 JAIMINI ASTROLOGY ENGINE - CHARA KARAKAS & ARUDHAS
 // ============================================================================
+
+import { getD9RasiIndex } from './ephemerisEngine.js';
 
 /**
  * Calculates the 7 Chara Karakas for a given list of planetary positions.
@@ -25,8 +27,8 @@ export function calculateCharaKarakas(planets) {
 
   const mainPlanets = ['Sun', 'Moon', 'Mars', 'Mercury', 'Jupiter', 'Venus', 'Saturn'];
   const eligible = planets.filter(p => {
-    const name = p.name || p.planet;
-    return mainPlanets.includes(name);
+    const rawName = String(p.name || p.planet || '').trim().toLowerCase();
+    return mainPlanets.some(m => m.toLowerCase() === rawName);
   });
 
   if (eligible.length < 7) {
@@ -35,13 +37,14 @@ export function calculateCharaKarakas(planets) {
 
   // Map each eligible planet to its degree inside its zodiac sign (0 to 30)
   const planetDegrees = eligible.map(p => {
-    const name = p.name || p.planet;
+    const rawName = String(p.name || p.planet || '').trim().toLowerCase();
+    const standardName = mainPlanets.find(m => m.toLowerCase() === rawName) || p.planet || p.name;
     // Calculate degree within the sign (longitude % 30)
     const deg = typeof p.rasiDegrees === 'number' 
       ? p.rasiDegrees 
       : ((p.fullDegree ?? p.longitude ?? 0) % 30);
     return {
-      planet: name,
+      planet: standardName,
       degree: deg
     };
   });
@@ -188,7 +191,7 @@ export const calculateUpapadaLagna = (lagnaIndex, rasiPlacements) => {
 };
 
 // Helper for Vrata (Fasting)
-const getFastingDay = (lord) => {
+export const getFastingDay = (lord) => {
   const days = { Sun: 'Sunday', Moon: 'Monday', Mars: 'Tuesday', Mercury: 'Wednesday', Jupiter: 'Thursday', Venus: 'Friday', Saturn: 'Saturday' };
   return days[lord] || 'a spiritually significant day';
 };
@@ -311,4 +314,257 @@ const getHouseTheme = (houseNum) => {
   };
   return themes[houseNum] || "overall life experience";
 };
+
+/**
+ * Calculates all 12 Arudha Padas (A1 to A12) based on Jaimini Upadesha Sutras.
+ * Applies standard Jaimini pada exceptions (if pada is 1st -> move to 10th; if 7th -> move to 4th).
+ */
+export const calculateAllArudhaPadas = (lagnaIndex, rasiPlacements) => {
+  if (typeof lagnaIndex !== 'number' || !rasiPlacements) return [];
+  const lagnaLords = ['Mars', 'Venus', 'Mercury', 'Moon', 'Sun', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Saturn', 'Jupiter'];
+  const signs = ['Aries', 'Taurus', 'Gemini', 'Cancer', 'Leo', 'Virgo', 'Libra', 'Scorpio', 'Sagittarius', 'Capricorn', 'Aquarius', 'Pisces'];
+  const padaMeta = [
+    { house: 1, code: 'AL (A1)', shortCode: 'AL', name: 'Arudha Lagna', desc: 'Social image, public status, manifested reputation & wealth perception' },
+    { house: 2, code: 'A2', shortCode: 'A2', name: 'Kosha / Dhana Pada', desc: 'Financial reserves, family status, food & movable wealth' },
+    { house: 3, code: 'A3', shortCode: 'A3', name: 'Bhratri / Vikrama Pada', desc: 'Courage, initiative, siblings, communicative energy' },
+    { house: 4, code: 'A4', shortCode: 'A4', name: 'Matri / Sukha Pada', desc: 'Vehicles, landed properties, educational foundation, comforts' },
+    { house: 5, code: 'A5', shortCode: 'A5', name: 'Mantra / Putra Pada', desc: 'Intellect, children, speculative gains, creative intuition' },
+    { house: 6, code: 'A6', shortCode: 'A6', name: 'Shatru / Roga Pada', desc: 'Competitors, litigation, debts, and physical vulnerabilities' },
+    { house: 7, code: 'A7', shortCode: 'A7', name: 'Darapada', desc: 'Spouse, business partners, commercial contracts & attraction' },
+    { house: 8, code: 'A8', shortCode: 'A8', name: 'Mrityu / Randra Pada', desc: 'Longevity, unforeseen transformations, hidden matters, vulnerability' },
+    { house: 9, code: 'A9', shortCode: 'A9', name: 'Bhagya / Dharma Pada', desc: 'Fortune, father, religious pilgrimage, higher philosophy & grace' },
+    { house: 10, code: 'A10', shortCode: 'A10', name: 'Rajya / Karma Pada', desc: 'Professional recognition, career leadership, tangible actions' },
+    { house: 11, code: 'A11', shortCode: 'A11', name: 'Labha Pada', desc: 'Income streams, major material gains, fulfilled ambitions' },
+    { house: 12, code: 'UL (A12)', shortCode: 'UL', name: 'Upapada Lagna', desc: 'Spiritual reality of marriage, marital longevity & domestic sacrifice' }
+  ];
+
+  return padaMeta.map(item => {
+    const houseSign = (lagnaIndex + item.house - 1) % 12;
+    const lord = lagnaLords[houseSign];
+    const lordPos = rasiPlacements[lord];
+    if (lordPos === undefined) return null;
+
+    let dist = (lordPos - houseSign + 12) % 12;
+    let pada = (lordPos + dist) % 12;
+
+    // Jaimini exceptions
+    if (pada === houseSign) {
+      pada = (houseSign + 9) % 12;
+    } else if (pada === (houseSign + 6) % 12) {
+      pada = (houseSign + 3) % 12;
+    }
+
+    let houseFromLagna = ((pada - lagnaIndex + 12) % 12) + 1;
+
+    return {
+      house: item.house,
+      code: item.code,
+      shortCode: item.shortCode,
+      name: item.name,
+      desc: item.desc,
+      signIndex: pada,
+      signName: signs[pada],
+      houseFromLagna,
+      lord: lagnaLords[pada]
+    };
+  }).filter(Boolean);
+};
+
+/**
+ * Calculates Karakamsha Lagna (KL), Swamsha, and Ishta Devata based on Atmakaraka (AK).
+ */
+export const calculateKarakamsha = (akPlanetObj, natalPlanets = [], lagnaIndex = 0) => {
+  if (!akPlanetObj || akPlanetObj.fullDegree === undefined) return null;
+
+  const signs = ['Aries', 'Taurus', 'Gemini', 'Cancer', 'Leo', 'Virgo', 'Libra', 'Scorpio', 'Sagittarius', 'Capricorn', 'Aquarius', 'Pisces'];
+  const lagnaLords = ['Mars', 'Venus', 'Mercury', 'Moon', 'Sun', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Saturn', 'Jupiter'];
+  
+  const klRasiIndex = getD9RasiIndex(akPlanetObj.fullDegree);
+  const houseFromLagna = ((klRasiIndex - lagnaIndex + 12) % 12) + 1;
+  const ishtaRasiIndex = (klRasiIndex + 11) % 12; // 12th from Karakamsha
+  const dharmaRasiIndex = (klRasiIndex + 8) % 12; // 9th from Karakamsha
+
+  const ishtaLord = lagnaLords[ishtaRasiIndex];
+  
+  const ishtaDeities = {
+    Sun: { deity: 'Lord Shiva / Sri Rama', desc: 'Supreme illumination, soul purity and righteousness' },
+    Moon: { deity: 'Goddess Gauri / Sri Krishna', desc: 'Compassion, mental serenity, and unconditional love' },
+    Mars: { deity: 'Lord Skanda (Kartikeya) / Lord Hanuman', desc: 'Valor, righteous courage, and protective power' },
+    Mercury: { deity: 'Lord Maha Vishnu / Sri Rama', desc: 'Sustenance, supreme intellect, and dharmic wisdom' },
+    Jupiter: { deity: 'Lord Samba Shiva / Guru', desc: 'Supreme guidance, spiritual realization, and divine grace' },
+    Venus: { deity: 'Goddess Maha Lakshmi / Sri Radha', desc: 'Abundance, aesthetic bliss, and divine devotion' },
+    Saturn: { deity: 'Lord Narayana / Sri Bhairava', desc: 'Austere discipline, karmic purification, and endurance' },
+    Rahu: { deity: 'Goddess Durga / Sri Varaha', desc: 'Tantric victory, destruction of illusion, and fearlessness' },
+    Ketu: { deity: 'Lord Ganesha / Sri Matsya (Moksha Karaka)', desc: 'Spiritual liberation, dissolution of ego, and detachment' }
+  };
+
+  return {
+    signIndex: klRasiIndex,
+    signName: signs[klRasiIndex],
+    houseFromLagna,
+    akPlanet: akPlanetObj.planet,
+    ishtaRasiIndex,
+    ishtaSignName: signs[ishtaRasiIndex],
+    ishtaLord,
+    ishtaDevata: ishtaDeities[ishtaLord]?.deity || 'Lord Maha Vishnu',
+    ishtaDesc: ishtaDeities[ishtaLord]?.desc || 'Divine spiritual guide for soul liberation'
+  };
+};
+
+/**
+ * Evaluates core Jaimini Raja Yogas & Special Combinations.
+ */
+export const calculateJaiminiYogas = (karakas, arudhaLagna, darapadaA7, natalPlanets = [], lagnaIndex = 0) => {
+  if (!karakas || !karakas.byKaraka) return [];
+  const yogas = [];
+  const { AK, AmK, BK, PK, DK } = karakas.byKaraka;
+
+  const getPlanetRasi = (pName) => {
+    return natalPlanets.find(p => (p.planet || p.name) === pName)?.rasiIndex;
+  };
+
+  const akRasi = AK ? getPlanetRasi(AK.planet) : null;
+  const amkRasi = AmK ? getPlanetRasi(AmK.planet) : null;
+  const pkRasi = PK ? getPlanetRasi(PK.planet) : null;
+  const bkRasi = BK ? getPlanetRasi(BK.planet) : null;
+  const dkRasi = DK ? getPlanetRasi(DK.planet) : null;
+
+  // 1. Supreme Jaimini Raja Yoga: AK and AmK
+  if (akRasi !== null && amkRasi !== null && AK && AmK) {
+    const isConjunct = akRasi === amkRasi;
+    const isAspected = getRashiAspects(akRasi).includes(amkRasi);
+    if (isConjunct || isAspected) {
+      yogas.push({
+        title: "Maharaja Yoga (AK + AmK Association)",
+        category: "Leadership & Power",
+        type: "positive",
+        badge: "Raja Yoga",
+        description: `Your Soul Signifier (${AK.planet}) and Career Signifier (${AmK.planet}) are ${isConjunct ? 'conjunct in the same sign' : 'in mutual Jaimini Rashi aspect'}. In Jaimini Sutras, this is considered the paramount Raja Yoga, conferring high authority, public influence, and ministerial/executive competence.`
+      });
+    }
+  }
+
+  // 2. Gnana & Saraswati Yoga: AK + PK
+  if (akRasi !== null && pkRasi !== null && AK && PK) {
+    const isConjunct = akRasi === pkRasi;
+    const isAspected = getRashiAspects(akRasi).includes(pkRasi);
+    if (isConjunct || isAspected) {
+      yogas.push({
+        title: "Gnana & Saraswati Yoga (AK + PK)",
+        category: "Wisdom & Intellect",
+        type: "positive",
+        badge: "Intellect",
+        description: `Your Atmakaraka (${AK.planet}) and Putrakaraka (${PK.planet}) mutually aspect or unite. This grants deep philosophical intuition, creative scholarship, and natural mastery over intricate subjects.`
+      });
+    }
+  }
+
+  // 3. Srimantha Yoga: AK + DK
+  if (akRasi !== null && dkRasi !== null && AK && DK) {
+    const isConjunct = akRasi === dkRasi;
+    const isAspected = getRashiAspects(akRasi).includes(dkRasi);
+    if (isConjunct || isAspected) {
+      yogas.push({
+        title: "Srimantha Yoga (AK + DK)",
+        category: "Prosperity & Partnerships",
+        type: "positive",
+        badge: "Wealth",
+        description: `Your Soul Planet (${AK.planet}) connects with your Partner Planet (${DK.planet}). This indicates material elevation, mutual respect, and prosperity flowing through marriage, alliances, and joint public endeavors.`
+      });
+    }
+  }
+
+  // 4. Guru-Kripa Yoga: AK + BK
+  if (akRasi !== null && bkRasi !== null && AK && BK) {
+    const isConjunct = akRasi === bkRasi;
+    const isAspected = getRashiAspects(akRasi).includes(bkRasi);
+    if (isConjunct || isAspected) {
+      yogas.push({
+        title: "Guru-Kripa Yoga (AK + BK)",
+        category: "Spiritual Protection",
+        type: "positive",
+        badge: "Spiritual",
+        description: `Mutual aspect between Atmakaraka (${AK.planet}) and Bhratrukaraka (${BK.planet}) ensures spiritual mentors, elder guides, and divine counsel during crucial life decisions.`
+      });
+    }
+  }
+
+  // 5. Arudha Lagna (AL) and Darapada (A7) Harmony
+  if (arudhaLagna && darapadaA7) {
+    let mutualDist = (darapadaA7.signIndex - arudhaLagna.signIndex + 12) % 12 + 1;
+    if ([1, 4, 7, 10, 5, 9].includes(mutualDist)) {
+      yogas.push({
+        title: "Kalyana Pada Yoga (AL & A7 in Kendra / Trikona)",
+        category: "Relational Harmony",
+        type: "positive",
+        badge: "Harmony",
+        description: `Your Arudha Lagna (${arudhaLagna.signName}) and Darapada (${darapadaA7.signName}) sit in a mutually supportive ${mutualDist}th relationship. The world views your partnerships as harmonious, cooperative, and socially elevating.`
+      });
+    } else if ([6, 8, 2, 12].includes(mutualDist)) {
+      yogas.push({
+        title: "Shadashtaka / Dwirdwadasa Pada (AL & A7)",
+        category: "Relational Dynamics",
+        type: "neutral",
+        badge: "Adjustment",
+        description: `Your Arudha Lagna and Darapada are situated in a ${mutualDist === 6 || mutualDist === 8 ? '6/8 (Shadashtaka)' : '2/12 (Dwirdwadasa)'} distance. This denotes distinct individual temperaments in business or marital partnerships, benefiting from conscious shared goals.`
+      });
+    }
+  }
+
+  // 6. Shubha Argala on Arudha Lagna
+  if (arudhaLagna) {
+    const alIndex = arudhaLagna.signIndex;
+    const benefics = ['Jupiter', 'Venus', 'Mercury'];
+    const planetsIn2nd = natalPlanets.filter(p => p.rasiIndex === (alIndex + 1) % 12 && benefics.includes(p.planet));
+    const planetsIn11th = natalPlanets.filter(p => p.rasiIndex === (alIndex + 10) % 12 && benefics.includes(p.planet));
+    if (planetsIn2nd.length > 0 || planetsIn11th.length > 0) {
+      yogas.push({
+        title: "Shubha Dhana Argala on Arudha Lagna",
+        category: "Status & Wealth",
+        type: "positive",
+        badge: "Prosperity",
+        description: `Benefic planets (${[...planetsIn2nd, ...planetsIn11th].map(p => p.planet).join(', ')}) intervene in the 2nd or 11th from your Arudha Lagna. Jaimini Sutras state this confers sustained financial stability and societal honor.`
+      });
+    }
+  }
+
+  return yogas;
+};
+
+/**
+ * Calculates Argala and Virodha Argala for a selected sign.
+ */
+export const calculateArgalaForSign = (selectedRasi, natalPlanets = []) => {
+  const signs = ['Aries', 'Taurus', 'Gemini', 'Cancer', 'Leo', 'Virgo', 'Libra', 'Scorpio', 'Sagittarius', 'Capricorn', 'Aquarius', 'Pisces'];
+  const getOccupants = (rasiIdx) => natalPlanets.filter(p => p.rasiIndex === rasiIdx).map(p => p.planet);
+
+  const argalaPairs = [
+    { type: 'Dhana Argala', house: 2, rasiIdx: (selectedRasi + 1) % 12, obsHouse: 12, obsRasiIdx: (selectedRasi + 11) % 12, desc: 'Sustenance, family reserves & speech' },
+    { type: 'Sukha Argala', house: 4, rasiIdx: (selectedRasi + 3) % 12, obsHouse: 10, obsRasiIdx: (selectedRasi + 9) % 12, desc: 'Domestic peace, emotional happiness & assets' },
+    { type: 'Labha Argala', house: 11, rasiIdx: (selectedRasi + 10) % 12, obsHouse: 3, obsRasiIdx: (selectedRasi + 2) % 12, desc: 'Financial gains, fulfilled desires & network' },
+    { type: 'Putra/Mantra Argala', house: 5, rasiIdx: (selectedRasi + 4) % 12, obsHouse: 9, obsRasiIdx: (selectedRasi + 8) % 12, desc: 'Creative intelligence, scholarship & mantras' }
+  ];
+
+  return argalaPairs.map(pair => {
+    const planetsInArgala = getOccupants(pair.rasiIdx);
+    const planetsInVirodha = getOccupants(pair.obsRasiIdx);
+    const hasArgala = planetsInArgala.length > 0;
+    const isObstructed = hasArgala && (planetsInVirodha.length >= planetsInArgala.length);
+
+    return {
+      type: pair.type,
+      house: pair.house,
+      signName: signs[pair.rasiIdx],
+      planets: planetsInArgala,
+      obsHouse: pair.obsHouse,
+      obsSignName: signs[pair.obsRasiIdx],
+      obsPlanets: planetsInVirodha,
+      hasArgala,
+      isObstructed,
+      status: !hasArgala ? 'No intervention' : (isObstructed ? 'Obstructed (Virodha Argala)' : 'Active (Unobstructed)'),
+      desc: pair.desc
+    };
+  });
+};
+
 

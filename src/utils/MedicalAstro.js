@@ -19,9 +19,13 @@ export const BODY_PARTS_MAPPING = {
 // Check if a planet is combust (within 8 degrees of the Sun)
 function checkCombustion(planet, sun) {
   if (!planet || !sun || planet.planet === 'Sun') return false;
-  let diff = Math.abs(planet.fullDegree - sun.fullDegree) % 360;
-  if (diff > 180) diff = 360 - diff;
-  return diff < 8.0;
+  if (typeof planet.isCombust === 'boolean') return planet.isCombust;
+  if (typeof planet.fullDegree === 'number' && typeof sun.fullDegree === 'number') {
+    let diff = Math.abs(planet.fullDegree - sun.fullDegree) % 360;
+    if (diff > 180) diff = 360 - diff;
+    return diff < 8.0;
+  }
+  return false;
 }
 
 /**
@@ -76,28 +80,36 @@ export function calculateMedicalAstro(planets, lagnaIndex, lagnaDegree) {
   // ==========================================================================
   const lagnaLordName = getRasiLord(lagnaIndex);
   const lagnaLord = planetPlacements[lagnaLordName];
-  
+
   let vitalityPoints = 60; // base score
+  const vitalityFactors = [
+    { factor: "Base Deha Bala Foundation", points: "+60", type: "neutral" }
+  ];
 
   if (lagnaLord) {
     // Lord Dignity
     if (lagnaLord.rasiIndex === EXALT_SIGNS[lagnaLordName]) {
       vitalityPoints += 25; // Exalted
+      vitalityFactors.push({ factor: `Ascendant Lord (${lagnaLordName}) Exalted`, points: "+25", type: "positive" });
     } else if (lagnaLord.rasiIndex === DEBIL_SIGNS[lagnaLordName]) {
       vitalityPoints -= 15; // Debilitated
+      vitalityFactors.push({ factor: `Ascendant Lord (${lagnaLordName}) Debilitated`, points: "-15", type: "negative" });
     } else if (RASHI_LORDS_INDEX[lagnaLord.rasiIndex] === RASHI_LORDS_INDEX[lagnaIndex]) {
       vitalityPoints += 15; // Swakshetra (Own sign)
+      vitalityFactors.push({ factor: `Ascendant Lord (${lagnaLordName}) in Own Sign (Swakshetra)`, points: "+15", type: "positive" });
     }
 
     // Lord combustion
     if (lagnaLord.isCombust) {
       vitalityPoints -= 12;
+      vitalityFactors.push({ factor: `Ascendant Lord (${lagnaLordName}) Combust near Sun`, points: "-12", type: "negative" });
     }
 
     // Lord in Dusthana houses (6, 8, 12)
     const lordHouse = planetHouses[lagnaLordName];
     if ([6, 8, 12].includes(lordHouse)) {
       vitalityPoints -= 12;
+      vitalityFactors.push({ factor: `Ascendant Lord (${lagnaLordName}) in Dusthana House (${lordHouse}th)`, points: "-12", type: "negative" });
     }
   }
 
@@ -107,8 +119,10 @@ export function calculateMedicalAstro(planets, lagnaIndex, lagnaDegree) {
       const dignity = getBVRamanFunctionalDignity(p.planet, lagnaRasi);
       if (dignity === 'Malefic') {
         vitalityPoints -= 5; // Malefic afflicting Lagna
+        vitalityFactors.push({ factor: `Malefic ${p.planet} in 1st House`, points: "-5", type: "negative" });
       } else if (dignity === 'Benefic' && p.planet !== lagnaLordName) {
         vitalityPoints += 6; // Benefic strengthening Lagna
+        vitalityFactors.push({ factor: `Benefic ${p.planet} in 1st House`, points: "+6", type: "positive" });
       }
     }
   });
@@ -124,83 +138,74 @@ export function calculateMedicalAstro(planets, lagnaIndex, lagnaDegree) {
   else constitutionType = "Vulnerable physical constitution, requires active self-care";
 
   // ==========================================================================
-  // 2. TRI-DOSHA PROFILE CALCULATIONS
+  // 2. TRI-DOSHA PROFILE CALCULATIONS (CLASSICAL WEIGHTING MATRIX)
   // ==========================================================================
-  let vataPoints = 0;
-  let pittaPoints = 0;
-  let kaphaPoints = 0;
+  let vata = 0;
+  let pitta = 0;
+  let kapha = 0;
 
-  // Sign Dosha classification
-  // Fire = Pitta, Air = Vata, Water = Kapha
-  // Earth: Taurus = Kapha, Virgo = Vata, Capricorn = Vata
-  const SIGN_DOSHA = [
-    'pitta',  // 0. Aries (Pitta)
-    'kapha',  // 1. Taurus (Kapha)
-    'vata',   // 2. Gemini (Vata)
-    'kapha',  // 3. Cancer (Kapha)
-    'pitta',  // 4. Leo (Pitta)
-    'vata',   // 5. Virgo (Vata)
-    'vata',   // 6. Libra (Vata)
-    'pitta',  // 7. Scorpio (Pitta/Kapha - mixed, assign pitta)
-    'pitta',  // 8. Sagittarius (Pitta)
-    'vata',   // 9. Capricorn (Vata)
-    'vata',   // 10. Aquarius (Vata)
-    'kapha'   // 11. Pisces (Kapha)
-  ];
+  // Helper function to assign points based on Zodiac Elements
+  const scoreSign = (signIndex, weight) => {
+    const air = [2, 6, 10];   // Gemini, Libra, Aquarius
+    const fire = [0, 4, 8];   // Aries, Leo, Sagittarius
+    const water = [3, 7, 11]; // Cancer, Scorpio, Pisces
+    const earth = [1, 5, 9];  // Taurus, Virgo, Capricorn
 
-  // Planet Dosha classification
-  const PLANET_DOSHA = {
-    Sun: 'pitta',
-    Moon: 'kapha',
-    Mars: 'pitta',
-    Mercury: 'vata',
-    Jupiter: 'kapha',
-    Venus: 'kapha',
-    Saturn: 'vata',
-    Rahu: 'vata',
-    Ketu: 'pitta'
-  };
-
-  const addDoshaPoints = (type, pts) => {
-    if (type === 'vata') vataPoints += pts;
-    else if (type === 'pitta') pittaPoints += pts;
-    else if (type === 'kapha') kaphaPoints += pts;
-  };
-
-  // Add points for Lagna Sign
-  addDoshaPoints(SIGN_DOSHA[lagnaIndex], 5);
-  // Add points for Lagna Lord
-  if (PLANET_DOSHA[lagnaLordName]) {
-    addDoshaPoints(PLANET_DOSHA[lagnaLordName], 4);
-  }
-
-  // Add points for Moon placement
-  if (moon) {
-    addDoshaPoints(SIGN_DOSHA[moon.rasiIndex], 4);
-    addDoshaPoints('kapha', 3); // Moon has natural Kapha nature
-  }
-
-  // Add points for Sun placement
-  if (sun) {
-    addDoshaPoints(SIGN_DOSHA[sun.rasiIndex], 3);
-    addDoshaPoints('pitta', 3); // Sun has natural Pitta nature
-  }
-
-  // Add points for other planets
-  planets.forEach(p => {
-    const pName = p.planet;
-    // Base planet nature
-    if (PLANET_DOSHA[pName]) {
-      addDoshaPoints(PLANET_DOSHA[pName], 2);
+    if (air.includes(signIndex)) {
+      vata += weight;
+    } else if (fire.includes(signIndex)) {
+      pitta += weight;
+    } else if (water.includes(signIndex)) {
+      kapha += weight;
+    } else if (earth.includes(signIndex)) {
+      vata += (weight / 2);
+      kapha += (weight / 2);
     }
-    // Sign placement nature
-    addDoshaPoints(SIGN_DOSHA[p.rasiIndex], 1);
-  });
+  };
 
-  const totalDosha = vataPoints + pittaPoints + kaphaPoints;
-  const vataPct = Math.round((vataPoints / totalDosha) * 100);
-  const pittaPct = Math.round((pittaPoints / totalDosha) * 100);
-  const kaphaPct = 100 - (vataPct + pittaPct); // make sure it sums to 100%
+  // 1. Score the Ascendant Sign (15 points)
+  scoreSign(lagnaIndex, 15);
+
+  // 2. Score All Planets (10 points for inherent nature + 5 points for the sign they sit in)
+  if (Array.isArray(planets)) {
+    planets.forEach(p => {
+      // Inherent Planetary Dosha
+      if (['Saturn', 'Rahu', 'Mercury'].includes(p.planet)) vata += 10;
+      if (['Sun', 'Mars', 'Ketu'].includes(p.planet)) pitta += 10;
+      if (['Moon', 'Jupiter', 'Venus'].includes(p.planet)) kapha += 10;
+
+      // Element of the sign the planet occupies
+      scoreSign(p.rasiIndex, 5);
+    });
+  }
+
+  const total = vata + pitta + kapha;
+  const vataPct = Math.round((vata / total) * 100);
+  const pittaPct = Math.round((pitta / total) * 100);
+  const kaphaPct = Math.round((kapha / total) * 100);
+
+  // Sort to find the highest doshas
+  const doshas = [
+    { name: 'vata', pct: vataPct, label: 'वात' },
+    { name: 'pitta', pct: pittaPct, label: 'पित्त' },
+    { name: 'kapha', pct: kaphaPct, label: 'कफ' }
+  ].sort((a, b) => b.pct - a.pct); 
+
+  let dominantDosha = '';
+  let remedyType = '';
+
+  // Check if the top two doshas are within 5% of each other (Dual-Dosha Tie)
+  const diff = doshas[0].pct - doshas[1].pct;
+
+  if (diff <= 5) {
+    // Dual-Dosha
+    dominantDosha = `${doshas[0].name}-${doshas[1].name}`;
+    remedyType = `${doshas[0].name.charAt(0).toUpperCase() + doshas[0].name.slice(1)}-${doshas[1].name.charAt(0).toUpperCase() + doshas[1].name.slice(1)} Pacifying Routine`;
+  } else {
+    // Single Dominant
+    dominantDosha = doshas[0].name;
+    remedyType = `${doshas[0].name.charAt(0).toUpperCase() + doshas[0].name.slice(1)} Pacifying Routine (${doshas[0].label} नाशक)`;
+  }
 
   // ==========================================================================
   // 3. HOUSE & ORGAN VULNERABILITY SCORING (12 Houses)
@@ -211,14 +216,14 @@ export function calculateMedicalAstro(planets, lagnaIndex, lagnaDegree) {
     const signIdx = (lagnaIndex + H - 1) % 12;
     const lordName = getHouseLord(H);
     const lordInfo = planetPlacements[lordName];
-    
+
     let vulnerabilityScore = 15; // Base level of vulnerability
 
     // Check planets occupying this house
     let hasMalefics = false;
     let maleficCount = 0;
     let beneficCount = 0;
-    
+
     planets.forEach(p => {
       if (planetHouses[p.planet] === H) {
         const dignity = getBVRamanFunctionalDignity(p.planet, lagnaRasi);
@@ -259,11 +264,11 @@ export function calculateMedicalAstro(planets, lagnaIndex, lagnaDegree) {
 
     // Normalizing scores between 10% and 95%
     const normalizedScore = Math.max(10, Math.min(95, vulnerabilityScore));
-    
+
     let statusLabel = "Optimal / Healthy";
     if (normalizedScore > 65) statusLabel = "High Vulnerability";
     else if (normalizedScore > 40) statusLabel = "Moderate Vulnerability";
-    
+
     organVulnerabilities[H] = {
       score: normalizedScore,
       status: statusLabel,
@@ -386,8 +391,6 @@ export function calculateMedicalAstro(planets, lagnaIndex, lagnaDegree) {
   // ==========================================================================
   // 5. TRIDOSHA BALANCED UPAYAS & REMEDIES
   // ==========================================================================
-  const doshaDominant = vataPct >= pittaPct && vataPct >= kaphaPct ? 'vata' : pittaPct >= vataPct && pittaPct >= kaphaPct ? 'pitta' : 'kapha';
-
   const remedies = {
     vata: {
       type: "Vata Pacifying Routine (वात नाशक)",
@@ -416,23 +419,28 @@ export function calculateMedicalAstro(planets, lagnaIndex, lagnaDegree) {
     vitalityScore,
     constitutionType,
     lagnaLordName,
-    
+    isLagnaLordCombust: lagnaLord?.isCombust || false,
+    vitalityFactors,
+
     // Dosha percentages
     dosha: {
       vata: vataPct,
       pitta: pittaPct,
       kapha: kaphaPct,
-      dominant: doshaDominant
+      dominant: dominantDosha
     },
-    
+
     // 12 houses vulnerabilities
     vulnerabilities: organVulnerabilities,
-    
+
     // Specific health alerts
     alerts: specificAlerts,
-    
+
     // Dominant remedies
-    remedy: remedies[doshaDominant]
+    remedy: {
+      ...(remedies[doshas[0].name] || remedies.vata),
+      type: remedyType
+    }
   };
 }
 
@@ -440,25 +448,44 @@ export function calculateMedicalAstro(planets, lagnaIndex, lagnaDegree) {
  * Generates the wellness AI prompt based on the user's health state.
  */
 export const generateWellnessAIPrompt = (healthState) => {
-  const { dehaBala, doshas, activeVulnerabilities, lagnaSign } = healthState;
-  
-  // Find the dominant dosha
-  const dominantDosha = Object.keys(doshas).reduce((a, b) => doshas[a] > doshas[b] ? a : b);
-  
+  const { dehaBala, doshas, activeVulnerabilities, lagnaSign, isClinical, clinicalVitality } = healthState;
+
+  // Extract clean percentages
+  const cleanDoshas = {
+    vata: Number(doshas.vata) || 0,
+    pitta: Number(doshas.pitta) || 0,
+    kapha: Number(doshas.kapha) || 0
+  };
+
+  const dominantDosha = doshas.dominant || Object.keys(cleanDoshas).reduce((a, b) => cleanDoshas[a] > cleanDoshas[b] ? a : b);
+  const sourceLabel = isClinical ? "Clinical Prakriti Reality (User-Verified Quiz Assessment)" : "Astrological Blueprint (Planetary Calculations)";
+
+  const vitalityContext = clinicalVitality ? `
+    - Clinical Vitality Assessment (Ojas, Tejas, Prana):
+      * Ojas (Immunity & Physical Endurance): ${clinicalVitality.ojasScore}%
+      * Tejas (Metabolic Fire & Mental Clarity): ${clinicalVitality.tejasScore}%
+      * Prana (Life Force & Mental Calmness): ${clinicalVitality.pranaScore}%
+      * Overall Clinical Deha Bala: ${clinicalVitality.overallScore}% (${clinicalVitality.constitutionType})
+  ` : `
+    - Constitution Strength (Deha Bala): ${dehaBala}%
+  `;
+
   return `
-    You are an expert Ayurvedic Astrologer. Analyze the following astrological health profile and provide a short, highly personalized 3-paragraph wellness guide.
+    You are an expert Ayurvedic Astrologer & Clinical Wellness Advisor. Analyze the following health profile and provide a short, highly personalized 3-paragraph wellness guide.
     
     PATIENT PROFILE:
     - Ascendant: ${lagnaSign}
-    - Constitution Strength (Deha Bala): ${dehaBala}%
-    - Dominant Dosha: ${dominantDosha} (${doshas[dominantDosha]}%)
+    ${vitalityContext}
+    - Assessment Data Source: ${sourceLabel}
+    - Tri-Dosha Breakdown: Vata: ${cleanDoshas.vata}%, Pitta: ${cleanDoshas.pitta}%, Kapha: ${cleanDoshas.kapha}%
+    - Dominant Dosha: ${dominantDosha}
     - Key Vulnerabilities: ${activeVulnerabilities.length > 0 ? activeVulnerabilities.join(', ') : 'None currently elevated'}
     
     INSTRUCTIONS:
-    1. Paragraph 1: Explain their energetic baseline and what their Deha Bala % means for their daily immunity.
-    2. Paragraph 2: Provide specific dietary advice to pacify their ${dominantDosha} dosha (e.g., specific meal timings, spices to use or avoid).
-    3. Paragraph 3: Suggest one preventative lifestyle habit or yoga posture specifically targeting their key vulnerabilities.
-    Keep the tone clinical, holistic, and empowering.
+    1. Paragraph 1: Explain their energetic baseline and physical immunity, explicitly referencing their ${clinicalVitality ? `Clinical Ojas (${clinicalVitality.ojasScore}%), Tejas (${clinicalVitality.tejasScore}%), and Prana (${clinicalVitality.pranaScore}%) ratings` : `Deha Bala (${dehaBala}%) strength`}.
+    2. Paragraph 2: Provide specific dietary advice to pacify their ${dominantDosha} dosha (e.g., specific meal timings, warming/cooling spices, foods to eat or avoid).
+    3. Paragraph 3: Suggest one preventative lifestyle habit, breathing exercise (Pranayama), or yoga posture specifically targeting their key physical vulnerabilities.
+    Keep the tone clinical, holistic, empowering, and practical.
   `;
 };
 
@@ -476,25 +503,25 @@ export const calculateHealthTriggers = (lagnaIndex, currentDashaLord, transitPla
   const lordOf12th = lagnaLords[(lagnaIndex + 11) % 12];
 
   if (currentDashaLord === lordOf6th) {
-    triggers.push({ 
-        type: 'Dasha Alert', 
-        severity: 'High', 
-        color: 'text-orange-700 bg-orange-50 border-orange-200',
-        message: `You are currently running the period of ${currentDashaLord}, Lord of the 6th House (Disease & Immunity). Chronic vulnerabilities identified in Step 3 are highly active. Emphasize daily preventative care.` 
+    triggers.push({
+      type: 'Dasha Alert',
+      severity: 'High',
+      color: 'text-orange-700 bg-orange-50 border-orange-200',
+      message: `You are currently running the period of ${currentDashaLord}, Lord of the 6th House (Disease & Immunity). Chronic vulnerabilities identified in Step 3 are highly active. Emphasize daily preventative care.`
     });
   } else if (currentDashaLord === lordOf8th) {
-    triggers.push({ 
-        type: 'Dasha Alert', 
-        severity: 'Critical', 
-        color: 'text-red-700 bg-red-50 border-red-200',
-        message: `You are currently running the period of ${currentDashaLord}, Lord of the 8th House (Sudden Events). Focus strictly on safety, avoid extreme physical risks, and prioritize routine diagnostics.` 
+    triggers.push({
+      type: 'Dasha Alert',
+      severity: 'Critical',
+      color: 'text-red-700 bg-red-50 border-red-200',
+      message: `You are currently running the period of ${currentDashaLord}, Lord of the 8th House (Sudden Events). Focus strictly on safety, avoid extreme physical risks, and prioritize routine diagnostics.`
     });
   } else if (currentDashaLord === lordOf12th) {
-    triggers.push({ 
-        type: 'Dasha Alert', 
-        severity: 'Moderate', 
-        color: 'text-amber-700 bg-amber-50 border-amber-200',
-        message: `You are currently running the period of ${currentDashaLord}, Lord of the 12th House. Sleep disruptions and subtle energy drain are common. Focus on rest and mental isolation.` 
+    triggers.push({
+      type: 'Dasha Alert',
+      severity: 'Moderate',
+      color: 'text-amber-700 bg-amber-50 border-amber-200',
+      message: `You are currently running the period of ${currentDashaLord}, Lord of the 12th House. Sleep disruptions and subtle energy drain are common. Focus on rest and mental isolation.`
     });
   }
 
@@ -502,23 +529,125 @@ export const calculateHealthTriggers = (lagnaIndex, currentDashaLord, transitPla
   if (transitPlacements) {
     const saturnHouse = ((transitPlacements['Saturn'] - lagnaIndex + 12) % 12) + 1;
     if ([6, 8, 12].includes(saturnHouse)) {
-      triggers.push({ 
-          type: 'Transit Alert', 
-          severity: 'High', 
-          color: 'text-slate-700 bg-slate-100 border-slate-300',
-          message: `Transiting Saturn is heavily aspecting your ${saturnHouse}th House. This creates a high-friction period for physical recovery. Do not ignore minor symptoms.` 
+      triggers.push({
+        type: 'Transit Alert',
+        severity: 'High',
+        color: 'text-slate-700 bg-slate-100 border-slate-300',
+        message: `Transiting Saturn is heavily aspecting your ${saturnHouse}th House. This creates a high-friction period for physical recovery. Do not ignore minor symptoms.`
       });
     }
   }
 
   if (triggers.length === 0) {
-    triggers.push({ 
-        type: 'All Clear', 
-        severity: 'Low', 
-        color: 'text-emerald-700 bg-emerald-50 border-emerald-200',
-        message: 'No major malefic Dasha or heavy transit health triggers are currently active. Your energetic baseline is stable.'
+    triggers.push({
+      type: 'Transit Status',
+      severity: 'Optimal',
+      color: 'text-emerald-700 bg-emerald-50 border-emerald-200',
+      message: 'No acute Malefic planetary triggers active. Physical resistance remains stable.'
     });
   }
 
   return triggers;
+};
+
+// ============================================================================
+// 🌟 STARZOLOGY ZODIAC & PLANETARY BODY MAPPINGS
+// ============================================================================
+
+export const ZODIAC_BODY_MAPPING = {
+  1: { sign: "Aries (मेष)", parts: "Head, brain, eyes, face", house: 1, lord: "Mars" },
+  2: { sign: "Taurus (वृषभ)", parts: "Throat, neck, vocal cords, thyroid", house: 2, lord: "Venus" },
+  3: { sign: "Gemini (मिथुन)", parts: "Hands, arms, shoulders, lungs, nervous system", house: 3, lord: "Mercury" },
+  4: { sign: "Cancer (कर्क)", parts: "Breasts, stomach, pancreas, chest", house: 4, lord: "Moon" },
+  5: { sign: "Leo (सिंह)", parts: "Heart, back, spine, cardiovascular system", house: 5, lord: "Sun" },
+  6: { sign: "Virgo (कन्या)", parts: "Digestive system, intestines, abdomen, colon", house: 6, lord: "Mercury" },
+  7: { sign: "Libra (तुला)", parts: "Kidneys, renal system, lower back, lumbar", house: 7, lord: "Venus" },
+  8: { sign: "Scorpio (वृश्चिक)", parts: "Reproductive system, eliminatory system, pelvic", house: 8, lord: "Mars" },
+  9: { sign: "Sagittarius (धनु)", parts: "Liver, hips, thighs, femur, upper leg", house: 9, lord: "Jupiter" },
+  10: { sign: "Capricorn (मकर)", parts: "Knees, bones, joints, skeletal system", house: 10, lord: "Saturn" },
+  11: { sign: "Aquarius (कुंभ)", parts: "Ankles, calves, lower leg, circulatory system", house: 11, lord: "Saturn" },
+  12: { sign: "Pisces (मीन)", parts: "Feet, soles, lymphatic system, soles", house: 12, lord: "Jupiter" }
+};
+
+export const PLANET_BODY_MAPPING = {
+  1: { planet: "Sun (सूर्य)", parts: "Bones, heart, eyesight, spine, vital stamina", house: 1 },
+  2: { planet: "Moon (चंद्र)", parts: "Body fluids, blood circulation, mind, lungs, breasts", house: 2 },
+  3: { planet: "Mars (मंगल)", parts: "Muscles, blood, marrow, physical strength, head", house: 3 },
+  4: { planet: "Mercury (बुध)", parts: "Skin, nervous system, speech, vocal cords, brain", house: 4 },
+  5: { planet: "Jupiter (गुरु)", parts: "Liver, gallbladder, body fat (Medas), thighs, ears", house: 5 },
+  6: { planet: "Venus (शुक्र)", parts: "Kidneys, reproductive fluid (Shukra), face, throat", house: 6 },
+  7: { planet: "Saturn (शनि)", parts: "Joints, knees, teeth, nails, hair, chronic nerves", house: 7 },
+  8: { planet: "Rahu (राहु)", parts: "Toxic accumulation, nervous phobias, mysterious ailments", house: 8 },
+  9: { planet: "Ketu (केतु)", parts: "Epidermis, spinal cord, viral infections, surgery scars", house: 9 }
+};
+
+export const calculateAilmentAlignment = (vulnerabilities, realPhysicalAilments) => {
+  if (!vulnerabilities) return null;
+  const loggedAilments = realPhysicalAilments?.ailments || {};
+
+  let confirmedCount = 0;
+  let latentCount = 0;
+  let transitoryCount = 0;
+  let optimalCount = 0;
+
+  const houseVerdicts = {};
+
+  for (let h = 1; h <= 12; h++) {
+    const vulnScore = vulnerabilities[h]?.score || 0;
+    const organName = vulnerabilities[h]?.organ || `House ${h}`;
+    const logged = loggedAilments[h];
+    const hasSymptom = logged && Array.isArray(logged.symptoms) && logged.symptoms.length > 0;
+
+    let status = 'Optimal';
+    let label = 'Balanced';
+    let badgeColor = 'bg-emerald-50 text-emerald-700 border-emerald-200';
+
+    if (vulnScore > 50 && hasSymptom) {
+      status = 'Confirmed';
+      label = 'Confirmed Alignment (Astrological & Physical)';
+      badgeColor = 'bg-red-50 text-red-700 border-red-200';
+      confirmedCount++;
+    } else if (vulnScore > 50 && !hasSymptom) {
+      status = 'Latent';
+      label = 'Latent Risk (Astrological Vulnerability Active)';
+      badgeColor = 'bg-amber-50 text-amber-700 border-amber-200';
+      latentCount++;
+    } else if (vulnScore <= 50 && hasSymptom) {
+      status = 'Transitory';
+      label = 'Transitory / Lifestyle Stress (Physical Symptoms Active)';
+      badgeColor = 'bg-sky-50 text-sky-700 border-sky-200';
+      transitoryCount++;
+    } else {
+      optimalCount++;
+    }
+
+    houseVerdicts[h] = {
+      house: h,
+      organName,
+      vulnScore,
+      hasSymptom,
+      symptoms: logged?.symptoms || [],
+      severity: logged?.severity || 'None',
+      status,
+      label,
+      badgeColor
+    };
+  }
+
+  const alignmentPercentage = Math.round(
+    ((confirmedCount * 100) + (optimalCount * 70) + (latentCount * 30)) / 12
+  );
+
+  return {
+    alignmentPercentage,
+    summaryStats: {
+      confirmedCount,
+      latentCount,
+      transitoryCount,
+      optimalCount,
+      totalLoggedSymptoms: realPhysicalAilments?.totalSymptomsLogged || 0
+    },
+    houseVerdicts,
+    timestamp: new Date().toISOString()
+  };
 };

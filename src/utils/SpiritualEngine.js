@@ -2,7 +2,7 @@
 // 🧘 VEDIC ASTROLOGY SPIRITUAL PATHS & SANYASA YOGAS ENGINE
 // ============================================================================
 
-import { RASHI_LORDS } from './ephemerisEngine';
+import { RASHI_LORDS } from './ephemerisEngine.js';
 
 const DEBILITATION_SIGNS = {
   Sun: 6,     // Libra

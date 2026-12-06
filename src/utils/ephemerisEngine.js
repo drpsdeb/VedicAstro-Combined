@@ -5,6 +5,31 @@
 import { calculateYogas } from './yoga.js';
 import { calculateSpiritualYogas } from './SpiritualEngine.js';
 import { fetchPlanetaryData } from './apiService.js';
+import { getFirestore, doc, updateDoc } from 'firebase/firestore';
+import { getAuth } from 'firebase/auth';
+import firebaseApp from '../components/firebase.js';
+
+// Helper function to update Firestore cache with the live AstrologyAPI response
+async function cacheNatalDataInFirestore(profileId, apiResponseData) {
+  try {
+    const auth = getAuth(firebaseApp);
+    const user = auth.currentUser;
+    if (!user) {
+      console.log('🌌 [Firestore Cache] No authenticated user. Skipping cache write.');
+      return;
+    }
+    const db = getFirestore(firebaseApp);
+    const appId = 'vedic-astro-live';
+    const docRef = doc(db, 'artifacts', appId, 'users', user.uid, 'profiles', profileId);
+    
+    await updateDoc(docRef, {
+      natalData: apiResponseData
+    });
+    console.log(`🔥 [Firestore Cache] Successfully cached natalData for profile: ${profileId}`);
+  } catch (error) {
+    console.error('❌ [Firestore Cache] Error updating doc:', error);
+  }
+}
 export const NAKSHATRAS = [
   "Ashwini", "Bharani", "Krittika", "Rohini", "Mrigashira", "Ardra", 
   "Punarvasu", "Pushya", "Ashlesha", "Magha", "Purva Phalguni", "Uttara Phalguni", 
@@ -39,11 +64,67 @@ export const GRAHAS = [
   'Sun', 'Moon', 'Mars', 'Mercury', 'Jupiter', 'Venus', 'Saturn', 'Rahu', 'Ketu'
 ];
 
-// Vargas division calculations
+export const getD1RasiIndex = (deg) => Math.floor((((deg % 360) + 360) % 360) / 30) % 12;
+export const getD2RasiIndex = (deg) => { const s = ((deg % 360) + 360) % 360; const r = Math.floor(s / 30); const d = s % 30; return (r % 2 === 0) ? (d < 15 ? 4 : 3) : (d < 15 ? 3 : 4); };
+export const getD3RasiIndex = (deg) => { const s = ((deg % 360) + 360) % 360; const r = Math.floor(s / 30); const d = Math.floor((s % 30) / 10); return (r + d * 4) % 12; };
+export const getD4RasiIndex = (deg) => { const s = ((deg % 360) + 360) % 360; const r = Math.floor(s / 30); const d = Math.floor((s % 30) / 7.5); return (r + d * 3) % 12; };
+export const getD6RasiIndex = (deg) => { const s = ((deg % 360) + 360) % 360; return ((Math.floor(s / 30) % 2 === 0 ? 0 : 6) + Math.floor((s % 30) / 5)) % 12; };
+export const getD7RasiIndex = (deg) => { const s = ((deg % 360) + 360) % 360; const r = Math.floor(s / 30); const d = Math.floor((s % 30) / (30 / 7)); const start = (r % 2 === 0) ? r : (r + 6) % 12; return (start + d) % 12; };
 export const getD9RasiIndex = (deg) => { const s = ((deg % 360) + 360) % 360; return ([0, 9, 6, 3][Math.floor(s / 30) % 4] + Math.floor((s % 30) / (40 / 12))) % 12; };
 export const getD10RasiIndex = (deg) => { const s = ((deg % 360) + 360) % 360; const r = Math.floor(s / 30); return ((r % 2 === 0 ? r : r + 8) + Math.floor((s % 30) / 3)) % 12; };
-export const getD6RasiIndex = (deg) => { const s = ((deg % 360) + 360) % 360; return ((Math.floor(s / 30) % 2 === 0 ? 0 : 6) + Math.floor((s % 30) / 5)) % 12; };
+export const getD11RasiIndex = (deg) => { const s = ((deg % 360) + 360) % 360; const r = Math.floor(s / 30); const d = Math.floor((s % 30) / (30 / 11)); return (12 - r + d) % 12; };
+export const getD12RasiIndex = (deg) => { const s = ((deg % 360) + 360) % 360; const r = Math.floor(s / 30); const d = Math.floor((s % 30) / 2.5); return (r + d) % 12; };
+export const getD16RasiIndex = (deg) => { const s = ((deg % 360) + 360) % 360; const r = Math.floor(s / 30); const d = Math.floor((s % 30) / 1.875); const start = (r % 3) * 4; return (start + d) % 12; };
 export const getD20RasiIndex = (deg) => { const s = ((deg % 360) + 360) % 360; const r = Math.floor(s / 30); return (([0, 8, 4][r % 3]) + Math.floor((s % 30) / 1.5)) % 12; };
+export const getD24RasiIndex = (deg) => { const s = ((deg % 360) + 360) % 360; const r = Math.floor(s / 30); const d = Math.floor((s % 30) / 1.25); const start = (r % 2 === 0) ? 4 : 3; return (start + d) % 12; };
+export const getD27RasiIndex = (deg) => { const s = ((deg % 360) + 360) % 360; const r = Math.floor(s / 30); const d = Math.floor((s % 30) / (30 / 27)); const start = (r % 4) * 3; return (start + d) % 12; };
+export const getD30RasiIndex = (deg) => {
+  const s = ((deg % 360) + 360) % 360;
+  const r = Math.floor(s / 30);
+  const d = s % 30;
+  const isOdd = r % 2 === 0;
+  if (isOdd) {
+    if (d < 5) return 0;
+    if (d < 10) return 10;
+    if (d < 18) return 8;
+    if (d < 25) return 2;
+    return 6;
+  } else {
+    if (d < 5) return 1;
+    if (d < 12) return 5;
+    if (d < 20) return 11;
+    if (d < 25) return 9;
+    return 7;
+  }
+};
+export const getD60RasiIndex = (deg) => { const s = ((deg % 360) + 360) % 360; const r = Math.floor(s / 30); const d = Math.floor((s % 30) / 0.5); return (r + d) % 12; };
+
+export function getJulianDay(dateObj) {
+  if (!dateObj || isNaN(dateObj.getTime())) return 0;
+  const yr = dateObj.getUTCFullYear();
+  const mo = dateObj.getUTCMonth() + 1;
+  const dy = dateObj.getUTCDate();
+  const hr = dateObj.getUTCHours();
+  const mn = dateObj.getUTCMinutes();
+  const sc = dateObj.getUTCSeconds();
+  const ms = dateObj.getUTCMilliseconds();
+  
+  // Cutoff: October 15, 1582 Gregorian
+  const isGregorian = (yr > 1582) || (yr === 1582 && mo > 10) || (yr === 1582 && mo === 10 && dy >= 15);
+  
+  if (!isGregorian) {
+    let y = yr;
+    let m = mo;
+    let d = dy + (hr + mn / 60 + (sc + ms / 1000) / 3600) / 24;
+    if (m <= 2) {
+      y -= 1;
+      m += 12;
+    }
+    return Math.floor(365.25 * (y + 4716)) + Math.floor(30.6001 * (m + 1)) + d - 1524.5;
+  } else {
+    return (dateObj.getTime() / 86400000) + 2440587.5;
+  }
+}
 
 // ==========================================
 // MODULE 1: HIGH-PRECISION OFFLINE EPHEMERIS ENGINE
@@ -65,7 +146,7 @@ export const OfflineEphemeris = {
   },
 
   getTrueLagna: function(dateObj, lat, lon, ayanamsa) {
-     const jd = (dateObj.getTime() / 86400000) + 2440587.5;
+     const jd = getJulianDay(dateObj);
      const t = (jd - 2451545.0) / 36525.0;
      let gmst = 280.46061837 + 360.98564736629 * (jd - 2451545.0);
      const lst = this.norm(this.norm(gmst) + lon);
@@ -91,11 +172,32 @@ export const OfflineEphemeris = {
           const h = Math.floor(lm / 60), m = Math.floor(lm % 60);
           return { frac: lm / 60, timeStr: `${h === 0 ? 12 : (h > 12 ? h - 12 : h)}:${m.toString().padStart(2, '0')} ${h >= 12 ? 'pm' : 'am'}` };
       };
-      return { sunrise: formatTime(n_utc - 4 * ha_deg), sunset: formatTime(n_utc + 4 * ha_deg), noon: formatTime(n_utc), sunriseFrac: (n_utc - 4 * ha_deg)/60, sunsetFrac: (n_utc + 4 * ha_deg)/60 };
+      const sunriseVal = formatTime(n_utc - 4 * ha_deg);
+      const sunsetVal = formatTime(n_utc + 4 * ha_deg);
+      const noonVal = formatTime(n_utc);
+      return {
+          sunrise: sunriseVal,
+          sunset: sunsetVal,
+          noon: noonVal,
+          sunriseFrac: sunriseVal.frac,
+          sunsetFrac: sunsetVal.frac,
+          noonFrac: noonVal.frac,
+          tzone: tzone
+      };
   },
 
   getPositions: function(dateObj, lat, lon) {
-     const jd_ut = (dateObj.getTime() / 86400000) + 2440587.5;
+     if (!dateObj || isNaN(dateObj.getTime())) {
+        return {
+           planets: ['Sun', 'Moon', 'Mars', 'Mercury', 'Jupiter', 'Venus', 'Saturn', 'Rahu', 'Ketu'].map(g => ({
+              planet: g, name: g, l: 0, isRetro: false, longitude: 0, rasiIndex: 0, rasi: 'Aries', rasiDegrees: 0, nakshatra: 'Ashwini', pada: 1, ruler: 'Mars'
+           })),
+           lagnaIndex: 0,
+           lagnaDegree: 0,
+           ayanamsa: 0
+        };
+     }
+     const jd_ut = getJulianDay(dateObj);
      const T = (jd_ut - 2451545.0) / 36525.0; 
      const d = jd_ut - 2451545.0; 
      const ayanamsa = this.getAyanamsa(T);
@@ -262,10 +364,33 @@ export function getPositionsForProfile(profile) {
   const tz = Number(profile.tzone ?? profile.tz ?? 5.5);
   const lat = Number(profile.lat ?? 17.3850);
   const lon = Number(profile.lon ?? 78.4867);
-  const [y, m, d] = String(profile.dob).split('-').map(Number);
+  const cleanDob = String(profile.dob).trim();
+  const parts = cleanDob.includes('/') ? cleanDob.split('/') : cleanDob.split('-');
+  let y, m, d;
+  if (parts.length === 3) {
+    if (parts[0].length === 4) {
+      [y, m, d] = parts.map(Number);
+    } else {
+      [d, m, y] = parts.map(Number);
+    }
+  }
   const [hr, min] = String(timeStr).split(':').map(Number);
   if (![y, m, d, hr, min, tz, lat, lon].every(Number.isFinite)) return null;
   const birthDate = new Date(Date.UTC(y, m - 1, d, hr, min) - (tz * 3600000));
+
+  // --- CONDITIONAL CACHING GATE: Firestore Cache Check ---
+  if (profile.natalData && !profile.isTemp && !profile.ignoreCache) {
+    let mapped = null;
+    if (Array.isArray(profile.natalData)) {
+      mapped = mapAstrologyAPIResponse(profile.natalData);
+    } else if (typeof profile.natalData === 'object' && Array.isArray(profile.natalData.planets)) {
+      mapped = profile.natalData;
+    }
+    if (mapped) {
+      console.log(`⚡ [Firestore Cache Hit] Rendering chart instantly for profile: ${profile.name || profile.id}`);
+      return mapped;
+    }
+  }
 
   // If precise calculation toggle is active, try using cached AstrologyAPI data
   if (typeof window !== 'undefined' && localStorage.getItem('use_precise_api') === 'true') {
@@ -301,6 +426,12 @@ export function getPositionsForProfile(profile) {
           .then(data => {
             if (data && Array.isArray(data)) {
               localStorage.setItem(cacheKey, JSON.stringify(data));
+              
+              // --- CONDITIONAL CACHING GATE: Save to Firestore ---
+              if (profile.id) {
+                cacheNatalDataInFirestore(profile.id, data);
+              }
+              
               // Dispatch event to notify React components to update
               window.dispatchEvent(new CustomEvent('planetary_positions_updated'));
               window.dispatchEvent(new CustomEvent('planetary_positions_fetch_success'));
@@ -425,6 +556,103 @@ const safeStr = (str, delimiter) => {
     return parts.length > 0 ? String(parts[0]) : '';
 };
 
+// Helper to find exact New Moon time near a given date estimate
+function getExactNewMoonTime(estimateTime, lat, lon) {
+    let t = estimateTime;
+    for (let i = 0; i < 5; i++) {
+        const pos = OfflineEphemeris.getPositions(new Date(t), lat, lon);
+        const sunDeg = pos.planets.find(p => p.planet === 'Sun').longitude;
+        const moonDeg = pos.planets.find(p => p.planet === 'Moon').longitude;
+        let elong = (moonDeg - sunDeg + 360) % 360;
+        if (elong > 180) elong -= 360;
+        const diffDays = elong / 12.190749; // Moon relative speed to Sun is ~12.19 deg/day
+        t -= diffDays * 86400000;
+        if (Math.abs(diffDays) < 0.0001) break; // Accurate to seconds
+    }
+    return t;
+}
+
+const nmCache = new Map();
+const sankrantiCache = new Map();
+
+export function getExactSankrantiTime(targetRasiIdx, estimateTime, lat, lon) {
+    const cacheKey = `${targetRasiIdx}-${Math.floor(estimateTime / (30 * 86400000))}`;
+    if (sankrantiCache.has(cacheKey)) return sankrantiCache.get(cacheKey);
+
+    let t = estimateTime;
+    const targetDeg = targetRasiIdx * 30;
+    for (let i = 0; i < 5; i++) {
+        const pos = OfflineEphemeris.getPositions(new Date(t), lat, lon);
+        const sunDeg = pos.planets.find(p => p.planet === 'Sun').longitude;
+        let diff = sunDeg - targetDeg;
+        // Handle wrap-around at 360/0
+        if (diff > 180) diff -= 360;
+        if (diff < -180) diff += 360;
+        
+        const diffDays = diff / 0.9856; // Sun moves approx 0.9856 deg/day
+        t -= diffDays * 86400000;
+        if (Math.abs(diffDays) < 0.0001) break; // Accurate to seconds
+    }
+    
+    const result = new Date(t);
+    sankrantiCache.set(cacheKey, result);
+    if (sankrantiCache.size > 100) sankrantiCache.clear();
+    return result;
+}
+
+export function getLunarMonthDetails(dateObj, lat, lon) {
+    if (!dateObj || isNaN(dateObj.getTime())) {
+        return { amantaMonthIdx: 0, isAdhik: false, isNija: false, month: 'Unknown' };
+    }
+    const timeKey = Math.floor(dateObj.getTime() / 86400000);
+    if (nmCache.has(timeKey)) return nmCache.get(timeKey);
+
+    const pos = OfflineEphemeris.getPositions(dateObj, lat, lon);
+    const sunDeg = pos.planets.find(p => p.planet === 'Sun').longitude;
+    const moonDeg = pos.planets.find(p => p.planet === 'Moon').longitude;
+    const elong = (moonDeg - sunDeg + 360) % 360;
+    
+    const msPerDay = 86400000;
+    const daysSinceNM1 = elong / 12.190749;
+    const daysToNM2 = (360 - elong) / 12.190749;
+    
+    // Find precise NM1 (previous) and NM2 (next) times
+    const timeNM1 = getExactNewMoonTime(dateObj.getTime() - daysSinceNM1 * msPerDay, lat, lon);
+    const timeNM2 = getExactNewMoonTime(dateObj.getTime() + daysToNM2 * msPerDay, lat, lon);
+    
+    // Get sun rasi at exactly NM1 and NM2
+    const sun1 = OfflineEphemeris.getPositions(new Date(timeNM1), lat, lon).planets.find(p => p.planet === 'Sun').longitude;
+    const sun2 = OfflineEphemeris.getPositions(new Date(timeNM2), lat, lon).planets.find(p => p.planet === 'Sun').longitude;
+    
+    const rasi1 = Math.floor(sun1 / 30) % 12;
+    const rasi2 = Math.floor(sun2 / 30) % 12;
+    
+    // Adhik Maas if Sun does not change Rasi between two New Moons
+    const isAdhik = (rasi1 === rasi2);
+    // Standard Amanta month mapping: month name is based on the upcoming solar transit (rasi2)
+    const amantaMonthIdx = isAdhik ? (rasi2 + 1) % 12 : rasi2;
+    
+    let isNija = false;
+    if (!isAdhik) {
+        // Find NM0 to check if previous month was Adhik
+        const timeNM0 = getExactNewMoonTime(timeNM1 - 29.5 * msPerDay, lat, lon);
+        const sun0 = OfflineEphemeris.getPositions(new Date(timeNM0), lat, lon).planets.find(p => p.planet === 'Sun').longitude;
+        const rasi0 = Math.floor(sun0 / 30) % 12;
+        if (rasi0 === rasi1) {
+            isNija = true;
+        }
+    }
+    
+    const result = { amantaMonthIdx, isAdhik, isNija };
+    nmCache.set(timeKey, result);
+    
+    // Clear cache if it gets too large to prevent memory leaks
+    if (nmCache.size > 1000) nmCache.clear();
+    
+    return result;
+}
+
+
 export const AstroEngine = {
   GRAHAS,
   SIDEREAL_RASIS: [
@@ -446,7 +674,7 @@ export const AstroEngine = {
     { ben: ['Venus','Saturn','Mercury'], mal: ['Mars','Jupiter','Sun'], mar: ['Jupiter'], bad: ['Jupiter'] },
     { ben: ['Mars','Jupiter','Moon'], mal: ['Venus','Mercury','Saturn'], mar: ['Saturn'], bad: ['Venus'] },
     { ben: ['Sun','Mars','Jupiter'], mal: ['Mercury','Venus','Saturn'], mar: ['Mercury','Saturn'], bad: ['Mars'] },
-    { ben: ['Venus','Mercury'], mal: ['Mars','Jupiter','Moon'], mar: ['Venus','Jupiter'], bad: ['Jupiter'] },
+    { ben: ['Venus','Mercury'], mal: ['Mars','Jupiter','Moon'], mixed: ['Saturn'], mar: ['Venus','Jupiter'], bad: ['Jupiter'] },
     { ben: ['Saturn','Mercury','Venus'], mal: ['Jupiter','Sun','Mars'], mar: ['Mars'], bad: ['Sun'] },
     { ben: ['Jupiter','Moon','Sun','Mars'], mal: ['Mercury','Venus','Saturn'], mar: ['Jupiter','Venus'], bad: ['Moon'] },
     { ben: ['Sun','Mars','Jupiter'], mal: ['Venus','Mercury','Saturn'], mar: ['Saturn','Mercury'], bad: ['Mercury'] },
@@ -455,10 +683,22 @@ export const AstroEngine = {
     { ben: ['Moon','Mars','Jupiter'], mal: ['Sun','Venus','Saturn','Mercury'], mar: ['Mars','Mercury'], bad: ['Mercury'] }
   ],
 
-  getD9RasiIndex,
+  getD1RasiIndex,
+  getD2RasiIndex,
+  getD3RasiIndex,
+  getD4RasiIndex,
   getD6RasiIndex,
+  getD7RasiIndex,
+  getD9RasiIndex,
   getD10RasiIndex,
+  getD11RasiIndex,
+  getD12RasiIndex,
+  getD16RasiIndex,
   getD20RasiIndex,
+  getD24RasiIndex,
+  getD27RasiIndex,
+  getD30RasiIndex,
+  getD60RasiIndex,
   getSunTimes: function(dateObj, lat, lon, tzone) {
     return OfflineEphemeris.getSunTimes(dateObj, lat, lon, tzone);
   },
@@ -505,8 +745,8 @@ export const AstroEngine = {
   // SHADBALA ENGINE (High-precision with local time & paksha calculations)
   calculateShadbala,
 
-  calculateYogas,
-  calculateSpiritualYogas,
+  calculateYogas: function(...args) { return calculateYogas(...args); },
+  calculateSpiritualYogas: function(...args) { return calculateSpiritualYogas(...args); },
   getBVRamanFunctionalDignity,
 
   VEDIC_LORE: {
@@ -518,7 +758,22 @@ export const AstroEngine = {
     ]
   },
 
-  getPanchang: (sunDeg, moonDeg, dateObj) => {
+  getPanchang: (sunDeg, moonDeg, dateObj, lat = 17.3850, lon = 78.4867) => {
+    if (!dateObj || isNaN(dateObj.getTime())) {
+      return {
+        vara: 'Unknown',
+        tithi: 'Unknown',
+        tithiObj: { name: 'Unknown', paksha: 'Unknown' },
+        yoga: 'Unknown',
+        karana: 'Unknown',
+        nakshatra: 'Unknown',
+        lunarMonth: 'Unknown',
+        month: 'Unknown',
+        solarDay: 1,
+        solarMonthName: 'Unknown',
+        isSankranti: false
+      };
+    }
     const tNames = ["Pratipada","Dwitiya","Tritiya","Chaturthi","Panchami","Shashthi","Saptami","Ashtami","Navami","Dashami","Ekadashi","Dwadashi","Trayodashi","Chaturdashi","Purnima","Pratipada","Dwitiya","Tritiya","Chaturthi","Panchami","Shashthi","Saptami","Ashtami","Navami","Dashami","Ekadashi","Dwadashi","Trayodashi","Chaturdashi","Amavasya"];
     const varaNames = ["Ravivara","Somavara","Mangalavara","Budhavara","Guruvara","Shukravara","Shanivara"];
     const yogaNames = ["Vishkambha","Priti","Ayushman","Saubhagya","Shobhana","Atiganda","Sukarma","Dhriti","Shula","Ganda","Vriddhi","Dhruva","Vyaghata","Harshana","Vajra","Siddhi","Vyatipata","Variyana","Parigha","Shiva","Siddha","Sadhya","Shubha","Shukla","Brahma","Indra","Vaidhriti"];
@@ -527,20 +782,39 @@ export const AstroEngine = {
     const elongation = (moonDeg - sunDeg + 360) % 360;
     const tNum = Math.floor(elongation / 12) + 1;
     
-    const sRasi = Math.floor(sunDeg / 30);
-    const lMonthIdx = (sRasi + 1) % 12; 
-    const lMonth = lunarMonths[lMonthIdx] || 'Unknown';
+    // Accurate Lunar Month calculation matching the calendar
+    const monthDetails = getLunarMonthDetails(dateObj, lat, lon);
+    const lMonthIdx = monthDetails.amantaMonthIdx;
+    const monthPrefix = monthDetails.isAdhik ? 'Adhik ' : (monthDetails.isNija ? 'Nija / Shuddha ' : '');
+    const lMonth = monthPrefix + (lunarMonths[lMonthIdx] || 'Unknown');
 
     const gY = dateObj.getFullYear();
     const vSamvat = gY + 57;
     const sSamvat = gY - 78;
 
+    // Detailed Karana Calculation
+    const karanaNames = ["Bava", "Balava", "Kaulava", "Taitila", "Gara", "Vanija", "Vishti", "Shakuni", "Chatushpada", "Naga", "Kintughna"];
+    const karanaIndex = Math.floor(elongation / 6);
+    let karana = karanaNames[(karanaIndex - 1) % 7];
+    if (karanaIndex === 0) karana = "Kintughna";
+    if (karanaIndex === 57) karana = "Shakuni";
+    if (karanaIndex === 58) karana = "Chatushpada";
+    if (karanaIndex === 59) karana = "Naga";
+
+    const tithiName = tNames[Math.max(0, (tNum || 1) - 1)] || 'Unknown';
+    const pakshaName = tNum <= 15 ? 'Shukla' : 'Krishna';
+
     return { 
       vara: String(varaNames[dateObj.getDay()] || 'Unknown'), 
-      tithi: `${tNames[Math.max(0, (tNum || 1) - 1)] || 'Unknown'} - ${tNum <= 15 ? 'Shukla' : 'Krishna'}`, 
+      tithi: `${tithiName} - ${pakshaName}`, 
+      tithiObj: {
+        name: tithiName,
+        paksha: pakshaName,
+        tithiNum: tNum
+      },
       nakshatra: String(safeStr(AstroEngine.NAKSHATRAS[Math.floor(moonDeg / (40/3))], ',')), 
       yoga: String(yogaNames[Math.floor(((moonDeg + sunDeg) % 360) / (40/3))] || 'Unknown'), 
-      karana: Math.floor(elongation / 6) === 0 ? "Kintughna" : "Standard",
+      karana: karana,
       month: lMonth,
       year: `VS ${vSamvat} / S. ${sSamvat}`
     };
@@ -575,7 +849,7 @@ export const AstroEngine = {
         const lIdx = (activeMDIdx + i) % 9;
         const adYrs = (activeMD.years * DASA_YEARS[DASA_SEQ[lIdx]]) / 120;
         const adEnd = new Date(adStart.getTime() + adYrs * 365.2425 * 86400000);
-        if (new Date(targetDate) >= adStart && new Date(targetDate) < adEnd) { activeAD = { lord: DASA_SEQ[lIdx], start: adStart }; activeADIdx = lIdx; break; }
+        if (new Date(targetDate) >= adStart && new Date(targetDate) < adEnd) { activeAD = { lord: DASA_SEQ[lIdx], start: adStart, years: adYrs }; activeADIdx = lIdx; break; }
         adStart = new Date(adEnd);
     }
 
@@ -592,8 +866,28 @@ export const AstroEngine = {
     let adIterStart = new Date(activeMD.start);
     for (let i = 0; i < 9; i++) {
         const lIdx = (activeMDIdx + i) % 9;
-        const adEnd = new Date(adIterStart.getTime() + ((activeMD.years * DASA_YEARS[DASA_SEQ[lIdx]]) / 120) * 365.2425 * 86400000);
-        upcomingList.push({ planets: [activeMD.lord, DASA_SEQ[lIdx]], dateStr: adIterStart.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) });
+        const adYrs = (activeMD.years * DASA_YEARS[DASA_SEQ[lIdx]]) / 120;
+        const adEnd = new Date(adIterStart.getTime() + adYrs * 365.2425 * 86400000);
+        
+        let pdIterStart = new Date(adIterStart);
+        let pdList = [];
+        for (let j = 0; j < 9; j++) {
+            const pdLordIdx = (lIdx + j) % 9;
+            const pdYrs = (adYrs * DASA_YEARS[DASA_SEQ[pdLordIdx]]) / 120;
+            const pdEnd = new Date(pdIterStart.getTime() + pdYrs * 365.2425 * 86400000);
+            pdList.push({
+                planet: DASA_SEQ[pdLordIdx],
+                dateStr: pdIterStart.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
+            });
+            pdIterStart = new Date(pdEnd);
+        }
+
+        upcomingList.push({
+            planets: [activeMD.lord, DASA_SEQ[lIdx]],
+            dateStr: adIterStart.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
+            endDateStr: adEnd.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
+            pd: pdList
+        });
         adIterStart = new Date(adEnd);
     }
 
@@ -601,24 +895,39 @@ export const AstroEngine = {
   },
 
   callGemini: async (prompt, key, level = 'beginner', language = 'English') => {
-    if (!key || key.length < 10) return { error: "Missing API Key." };
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${key}`;
+    const activeKey = key || localStorage.getItem('geminiApiKey') || localStorage.getItem('gemini_api_key') || localStorage.getItem('API_KEY') || '';
+    if (!activeKey || activeKey.length < 10) return { error: "Missing Gemini API Key. Please configure your key in Settings or Profile." };
+    const models = ['gemini-1.5-flash', 'gemini-2.0-flash', 'gemini-2.5-flash', 'gemini-1.5-pro'];
     const sysPrompt = level === 'expert' ? `Expert Parashari Astrologer. 3-4 sentence insights using Vedic terms. Must write in ${language}.` : `Warm intuitive astrologer. Plain language only. No jargon. Must write in ${language}.`;
     
-    try {
-      const data = await fetchWithRetry(url, { 
-          method: 'POST', 
-          headers: { 'Content-Type': 'application/json' }, 
-          body: JSON.stringify({ 
-              contents: [{ parts: [{ text: prompt }] }], 
-              systemInstruction: { parts: [{ text: sysPrompt }] } 
-          }) 
-      });
-      if (data.error) return { error: String(data.error.message || 'API Error') };
-      return { text: String(data.candidates?.[0]?.content?.parts?.[0]?.text || '') };
-    } catch (e) { 
-      return { error: e.message || "Connection error. Check API key." }; 
+    let lastError = '';
+    for (const model of models) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${activeKey}`;
+      try {
+        const res = await fetch(url, { 
+            method: 'POST', 
+            headers: { 'Content-Type': 'application/json' }, 
+            body: JSON.stringify({ 
+                contents: [{ parts: [{ text: prompt }] }], 
+                systemInstruction: { parts: [{ text: sysPrompt }] } 
+            }) 
+        });
+        
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.candidates?.[0]?.content?.parts?.[0]?.text) {
+          return { text: String(data.candidates[0].content.parts[0].text) };
+        }
+        
+        lastError = (data.error && data.error.message) || `HTTP error! status: ${res.status}`;
+        if (res.status === 400 || res.status === 403 || res.status === 404) {
+          console.warn(`⚠️ Model ${model} failed with status ${res.status}: ${lastError}. Trying next fallback...`);
+          continue;
+        }
+      } catch (e) { 
+        lastError = e.message || "Connection error."; 
+      }
     }
+    return { error: lastError || "Failed to call Gemini API." };
   }
 };
 
@@ -664,7 +973,10 @@ export function calculateShadbala(planets, lagnaDegree, timeObj, sunTimes) {
 
       let isDay = true;
       if (sunTimes && timeObj) {
-          const currentMins = (timeObj.getUTCHours() + 5.5) * 60 + timeObj.getUTCMinutes(); 
+          const tz = sunTimes.tzone !== undefined ? sunTimes.tzone : 5.5;
+          const localTimeInMs = timeObj.getTime() + tz * 3600000;
+          const localDate = new Date(localTimeInMs);
+          const currentMins = localDate.getUTCHours() * 60 + localDate.getUTCMinutes();
           isDay = currentMins >= (sunTimes.sunriseFrac * 60) && currentMins <= (sunTimes.sunsetFrac * 60);
       }
 
@@ -684,4 +996,389 @@ export function calculateShadbala(planets, lagnaDegree, timeObj, sunTimes) {
           scores[pName] = { total, percentage: Math.round((total / 300) * 100), sthana: Math.round(sthana), dik: Math.round(dik), kaala: Math.round(kaala), chesta: Math.round(chesta), nais: Math.round(NAISARGIKA[pName] || 0) };
       });
       return scores;
+}
+
+export function getSolarReturnTime(birthSunLongitude, targetYear, profile) {
+  if (!profile || !profile.dob) return null;
+  const parts = String(profile.dob).split('-');
+  let y, m, d;
+  if (parts.length === 3) {
+    if (parts[0].length === 4) {
+      [y, m, d] = parts.map(Number);
+    } else {
+      [d, m, y] = parts.map(Number);
+    }
+  }
+  const timeStr = profile.time || profile.tob || '12:00';
+  const [hr, min] = String(timeStr).split(':').map(Number);
+  const tz = Number(profile.tzone ?? profile.tz ?? 5.5);
+  const lat = Number(profile.lat ?? 17.3850);
+  const lon = Number(profile.lon ?? 78.4867);
+
+  // Approximate date of return in target year in UTC:
+  // Birth date in target year, corrected for local timezone
+  const birthDateInTargetYearUTC = new Date(Date.UTC(targetYear, m - 1, d, hr, min) - (tz * 3600000));
+  const targetSunLongitude = OfflineEphemeris.norm(Number(birthSunLongitude));
+  if (!Number.isFinite(targetSunLongitude)) return null;
+  
+  let t = birthDateInTargetYearUTC.getTime();
+  
+  // Numerical search using secant/bisection-like iteration:
+  for (let i = 0; i < 8; i++) {
+    const pos = OfflineEphemeris.getPositions(new Date(t), lat, lon);
+    const currentSun = pos.planets.find(p => p.planet === 'Sun');
+    if (!currentSun) break;
+    const currentSunDeg = OfflineEphemeris.norm(currentSun.longitude);
+    
+    let diff = currentSunDeg - targetSunLongitude;
+    if (diff > 180) diff -= 360;
+    if (diff < -180) diff += 360;
+    
+    // Sun moves approx 0.985647 degrees per day (86400000 ms)
+    const diffDays = diff / 0.985647366; 
+    t -= diffDays * 86400000;
+    
+    if (Math.abs(diffDays) < 0.00001) break;
+  }
+  return new Date(t);
+}
+
+export function calculatePanchavargiyaBala(planets, lagnaIndex) {
+  const scores = {};
+  if (!Array.isArray(planets)) return scores;
+
+  const TAJIKA_OWN_SIGNS = {
+    Sun: [4],
+    Moon: [3],
+    Mars: [0, 7],
+    Mercury: [2, 5],
+    Jupiter: [8, 11],
+    Venus: [1, 6],
+    Saturn: [9, 10]
+  };
+
+  const DEEP_EXALTATION = {
+    Sun: 10,
+    Moon: 33, // 3 deg Taurus
+    Mars: 298, // 28 deg Capricorn
+    Mercury: 165, // 15 deg Virgo
+    Jupiter: 95, // 5 deg Cancer
+    Venus: 357, // 27 deg Pisces
+    Saturn: 200 // 20 deg Libra
+  };
+
+  function getTajikaRelationship(planet, signIndex) {
+    const ownSigns = TAJIKA_OWN_SIGNS[planet];
+    if (!ownSigns) return 'Neutral';
+    if (ownSigns.includes(signIndex)) return 'Own';
+    
+    let bestRel = 'Inimical';
+    ownSigns.forEach(ownSign => {
+      const diff = (signIndex - ownSign + 12) % 12;
+      if ([2, 4, 8, 10].includes(diff)) {
+        if (bestRel !== 'Own') bestRel = 'Friendly';
+      }
+      else if ([1, 5, 7, 11].includes(diff)) {
+        if (bestRel !== 'Own' && bestRel !== 'Friendly') bestRel = 'Neutral';
+      }
+      else if ([0, 3, 6, 9].includes(diff)) {
+        if (bestRel !== 'Own' && bestRel !== 'Friendly' && bestRel !== 'Neutral') bestRel = 'Inimical';
+      }
+    });
+    return bestRel;
+  }
+
+  function getPlanetaryRelationship(planetP, planetL) {
+    if (planetP === planetL) return 'Own';
+    const ownSignsP = TAJIKA_OWN_SIGNS[planetP];
+    const ownSignsL = TAJIKA_OWN_SIGNS[planetL];
+    if (!ownSignsP || !ownSignsL) return 'Neutral';
+    
+    let bestRel = 'Inimical';
+    ownSignsP.forEach(sp => {
+      const rel = getTajikaRelationship(planetL, sp);
+      if (rel === 'Friendly') {
+        if (bestRel !== 'Own') bestRel = 'Friendly';
+      } else if (rel === 'Neutral') {
+        if (bestRel !== 'Own' && bestRel !== 'Friendly') bestRel = 'Neutral';
+      } else if (rel === 'Own') {
+        bestRel = 'Own';
+      }
+    });
+    return bestRel;
+  }
+
+  const getDrekkanaRasi = (deg) => {
+    const rasiIdx = Math.floor(deg / 30) % 12;
+    const rasiDeg = deg % 30;
+    if (rasiDeg < 10) return rasiIdx;
+    if (rasiDeg < 20) return (rasiIdx + 4) % 12;
+    return (rasiIdx + 8) % 12;
+  };
+
+  const getHuddaLord = (rasiIndex, degWithinSign) => {
+    const HUDDA_RANGES = [
+      { limits: [6, 12, 20, 25, 30], lords: ['Jupiter', 'Venus', 'Mercury', 'Mars', 'Saturn'] }, // Aries
+      { limits: [8, 14, 22, 27, 30], lords: ['Venus', 'Mercury', 'Jupiter', 'Saturn', 'Mars'] }, // Taurus
+      { limits: [6, 12, 17, 24, 30], lords: ['Mercury', 'Venus', 'Jupiter', 'Mars', 'Saturn'] }, // Gemini
+      { limits: [7, 13, 19, 26, 30], lords: ['Mars', 'Venus', 'Mercury', 'Jupiter', 'Saturn'] }, // Cancer
+      { limits: [6, 11, 18, 24, 30], lords: ['Jupiter', 'Venus', 'Saturn', 'Mercury', 'Mars'] }, // Leo
+      { limits: [7, 17, 21, 28, 30], lords: ['Mercury', 'Venus', 'Jupiter', 'Mars', 'Saturn'] }, // Virgo
+      { limits: [6, 14, 21, 28, 30], lords: ['Saturn', 'Mercury', 'Jupiter', 'Venus', 'Mars'] }, // Libra
+      { limits: [7, 11, 19, 24, 30], lords: ['Mars', 'Venus', 'Mercury', 'Jupiter', 'Saturn'] }, // Scorpio
+      { limits: [12, 17, 21, 26, 30], lords: ['Jupiter', 'Venus', 'Mercury', 'Mars', 'Saturn'] }, // Sag
+      { limits: [7, 14, 22, 26, 30], lords: ['Mercury', 'Jupiter', 'Venus', 'Mars', 'Saturn'] }, // Cap
+      { limits: [7, 13, 20, 25, 30], lords: ['Venus', 'Mercury', 'Jupiter', 'Mars', 'Saturn'] }, // Aqua
+      { limits: [12, 16, 19, 28, 30], lords: ['Venus', 'Jupiter', 'Mercury', 'Mars', 'Saturn'] }  // Pis
+    ];
+    const data = HUDDA_RANGES[rasiIndex];
+    if (!data) return 'Mercury';
+    for (let i = 0; i < 5; i++) {
+      if (degWithinSign <= data.limits[i]) return data.lords[i];
+    }
+    return data.lords[4];
+  };
+
+  planets.forEach(p => {
+    const pName = p.planet || p.name;
+    if (!DEEP_EXALTATION[pName]) return;
+
+    // A. Kshetra Bala (30 points)
+    const kshetraRel = getTajikaRelationship(pName, p.rasiIndex);
+    let kshetra = 7.5;
+    if (kshetraRel === 'Own') kshetra = 30;
+    else if (kshetraRel === 'Friendly') kshetra = 22.5;
+    else if (kshetraRel === 'Neutral') kshetra = 15;
+
+    // B. Uccha Bala (20 points)
+    const exalt = DEEP_EXALTATION[pName];
+    let uccha = 0;
+    if (exalt !== undefined) {
+      let diff = Math.abs(p.longitude - exalt);
+      if (diff > 180) diff = 360 - diff;
+      uccha = 20 * (180 - diff) / 180;
+    }
+
+    // C. Hudda Bala (15 points)
+    const degWithinSign = p.longitude % 30;
+    const huddaLord = getHuddaLord(p.rasiIndex, degWithinSign);
+    const huddaRel = getPlanetaryRelationship(pName, huddaLord);
+    let hudda = 3.75;
+    if (huddaRel === 'Own') hudda = 15;
+    else if (huddaRel === 'Friendly') hudda = 11.25;
+    else if (huddaRel === 'Neutral') hudda = 7.5;
+
+    // D. Drekkana Bala (10 points)
+    const drekkanaRasi = getDrekkanaRasi(p.longitude);
+    const drekkanaRel = getTajikaRelationship(pName, drekkanaRasi);
+    let drekkana = 2.5;
+    if (drekkanaRel === 'Own') drekkana = 10;
+    else if (drekkanaRel === 'Friendly') drekkana = 7.5;
+    else if (drekkanaRel === 'Neutral') drekkana = 5;
+
+    // E. Navamsa Bala (5 points)
+    const navamsaRasi = getD9RasiIndex(p.longitude);
+    const navamsaRel = getTajikaRelationship(pName, navamsaRasi);
+    let navamsa = 1.25;
+    if (navamsaRel === 'Own') navamsa = 5;
+    else if (navamsaRel === 'Friendly') navamsa = 3.75;
+    else if (navamsaRel === 'Neutral') navamsa = 2.5;
+
+    const totalVirupas = kshetra + uccha + hudda + drekkana + navamsa;
+    const vimshopaka = totalVirupas / 4;
+
+    scores[pName] = {
+      total: Math.round(vimshopaka * 100) / 100,
+      kshetra: Math.round(kshetra * 100) / 100,
+      uccha: Math.round(uccha * 100) / 100,
+      hudda: Math.round(hudda * 100) / 100,
+      drekkana: Math.round(drekkana * 100) / 100,
+      navamsa: Math.round(navamsa * 100) / 100
+    };
+  });
+
+  return scores;
+}
+
+export function calculateHarshaBala(planets, lagnaIndex, isDay) {
+  const scores = {};
+  if (!Array.isArray(planets)) return scores;
+
+  // 1. Sthana Bala (Positional Happiness)
+  const STHANA_HAPPY_HOUSE = {
+    Sun: 9,
+    Moon: 3,
+    Mercury: 1,
+    Jupiter: 11,
+    Mars: 6,
+    Venus: 5,
+    Saturn: 12
+  };
+
+  // 2. Swakshetra/Uccha Bala (Own Sign or Exaltation)
+  const EXALTATION_SIGNS = {
+    Sun: 0, // Aries
+    Moon: 1, // Taurus
+    Mars: 9, // Capricorn
+    Mercury: 5, // Virgo
+    Jupiter: 3, // Cancer
+    Venus: 11, // Pisces
+    Saturn: 6 // Libra
+  };
+
+  const TAJIKA_OWN_SIGNS = {
+    Sun: [4],
+    Moon: [3],
+    Mars: [0, 7],
+    Mercury: [2, 5],
+    Jupiter: [8, 11],
+    Venus: [1, 6],
+    Saturn: [9, 10]
+  };
+
+  planets.forEach(p => {
+    const pName = p.planet || p.name;
+    if (!STHANA_HAPPY_HOUSE[pName]) return;
+
+    let sthanaPoints = 0;
+    let dignityPoints = 0;
+    let genderPoints = 0;
+    let dayNightPoints = 0;
+
+    const houseNum = ((p.rasiIndex - lagnaIndex + 12) % 12) + 1;
+
+    // A. Sthana Bala: Happy house
+    if (STHANA_HAPPY_HOUSE[pName] === houseNum) {
+      sthanaPoints = 5;
+    }
+
+    // B. Swakshetra/Uccha: Own sign or exaltation
+    const ownSigns = TAJIKA_OWN_SIGNS[pName] || [];
+    const exaltSign = EXALTATION_SIGNS[pName];
+    if (ownSigns.includes(p.rasiIndex) || p.rasiIndex === exaltSign) {
+      dignityPoints = 5;
+    }
+
+    // C. Gender Strength
+    const isMasculinePlanet = ['Sun', 'Mars', 'Jupiter'].includes(pName);
+    const isMasculineHouse = [4, 5, 6, 10, 11, 12].includes(houseNum);
+    if (isMasculinePlanet === isMasculineHouse) {
+      genderPoints = 5;
+    }
+
+    // D. Day/Night Strength
+    if (isDay) {
+      if (['Sun', 'Jupiter', 'Mars', 'Mercury'].includes(pName)) {
+        dayNightPoints = 5;
+      }
+    } else {
+      if (['Moon', 'Venus', 'Saturn'].includes(pName)) {
+        dayNightPoints = 5;
+      }
+    }
+
+    const total = sthanaPoints + dignityPoints + genderPoints + dayNightPoints;
+    scores[pName] = {
+      total,
+      sthana: sthanaPoints,
+      dignity: dignityPoints,
+      gender: genderPoints,
+      dayNight: dayNightPoints
+    };
+  });
+
+  return scores;
+}
+
+export function getVarshaSwami(candidates, planets, lagnaIndex) {
+  const validCandidates = Array.from(new Set(Object.values(candidates)))
+    .filter(c => c && c !== 'Rahu' && c !== 'Ketu');
+
+  if (validCandidates.length === 0) return 'Sun';
+
+  const bala = calculatePanchavargiyaBala(planets, lagnaIndex);
+
+  const aspectsLagna = (planetName) => {
+    const p = planets.find(pl => (pl.planet === planetName || pl.name === planetName));
+    if (!p) return false;
+    const houseNum = ((p.rasiIndex - lagnaIndex + 12) % 12) + 1;
+    return [3, 4, 5, 7, 9, 10, 11].includes(houseNum);
+  };
+
+  let bestLord = null;
+  let maxBala = -1;
+
+  validCandidates.forEach(cand => {
+    const candBala = bala[cand]?.total ?? 0;
+    if (aspectsLagna(cand)) {
+      if (candBala > maxBala) {
+        maxBala = candBala;
+        bestLord = cand;
+      }
+    }
+  });
+
+  if (!bestLord) {
+    validCandidates.forEach(cand => {
+      const candBala = bala[cand]?.total ?? 0;
+      if (candBala > maxBala) {
+        maxBala = candBala;
+        bestLord = cand;
+      }
+    });
+  }
+
+  return bestLord;
+}
+
+export function getTithiReturnTime(birthElongation, birthSunRasi, targetYear, profile) {
+  if (!profile || !profile.dob) return null;
+  const tz = Number(profile.tzone ?? profile.tz ?? 5.5);
+  const lat = Number(profile.lat ?? 17.3850);
+  const lon = Number(profile.lon ?? 78.4867);
+
+  const birthAstro = getPositionsForProfile(profile);
+  if (!birthAstro) return null;
+  const birthSun = birthAstro.planets.find(p => p.planet === 'Sun');
+  if (!birthSun) return null;
+
+  const solarReturn = getSolarReturnTime(birthSun.longitude, targetYear, profile);
+  if (!solarReturn) return null;
+
+  let t = solarReturn.getTime();
+
+  for (let i = 0; i < 8; i++) {
+    const pos = OfflineEphemeris.getPositions(new Date(t), lat, lon);
+    const sun = pos.planets.find(p => p.planet === 'Sun');
+    const moon = pos.planets.find(p => p.planet === 'Moon');
+    if (!sun || !moon) break;
+
+    const elong = (moon.longitude - sun.longitude + 360) % 360;
+    let diff = elong - birthElongation;
+    if (diff > 180) diff -= 360;
+    if (diff < -180) diff += 360;
+
+    const diffDays = diff / 12.190749;
+    t -= diffDays * 86400000;
+
+    if (Math.abs(diffDays) < 0.00001) break;
+  }
+
+  for (let adjust = 0; adjust < 3; adjust++) {
+    const pos = OfflineEphemeris.getPositions(new Date(t), lat, lon);
+    const currentSun = pos.planets.find(p => p.planet === 'Sun');
+    if (!currentSun) break;
+    const currentSunRasi = Math.floor(currentSun.longitude / 30) % 12;
+
+    if (currentSunRasi === birthSunRasi) break;
+
+    const diffRasi = (currentSunRasi - birthSunRasi + 12) % 12;
+    if (diffRasi <= 6) {
+      t -= 29.530588853 * 86400000;
+    } else {
+      t += 29.530588853 * 86400000;
+    }
+  }
+
+  return new Date(t);
 }

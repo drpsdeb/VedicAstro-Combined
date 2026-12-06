@@ -36,17 +36,35 @@ export default function SearchableDropdown({
     );
   }, [options, searchQuery]);
 
+  const typeGroupedOptions = useMemo(() => {
+    const individualOptions = filteredOptions.filter(opt => String(opt.profileType || 'individual').toLowerCase() !== 'mundane');
+    const mundaneOptions = filteredOptions.filter(opt => String(opt.profileType || 'individual').toLowerCase() === 'mundane');
+
+    return [
+      { key: 'individual', label: 'Individual', options: individualOptions },
+      { key: 'mundane', label: 'Place / Event', options: mundaneOptions }
+    ].filter(group => group.options.length > 0);
+  }, [filteredOptions]);
+
   const groupedCategories = useMemo(() => {
     if (!groupByCategory) return null;
 
     const matchedSet = new Set(filteredOptions.map(o => o.id));
-    const categoriesList = ["Family", "Friend", "Patient", "Facebook", "Client", "Other"];
+    const categoriesList = ["Family", "Friend", "Patient", "Facebook", "Client", "Place / Event", "Other"];
     
     const catMap = {};
     categoriesList.forEach(c => { catMap[c] = []; });
     
     options.forEach(opt => {
-      const cat = opt.category || "Family";
+      let cat = opt.category;
+      if (String(opt.profileType || 'individual').toLowerCase() === 'mundane') {
+        cat = "Place / Event";
+      } else {
+        cat = cat || "Family";
+        if (!categoriesList.includes(cat)) {
+          cat = "Other";
+        }
+      }
       if (!catMap[cat]) {
         catMap[cat] = [];
       }
@@ -81,7 +99,7 @@ export default function SearchableDropdown({
       allHeadsMap.forEach((head, headId) => {
         const groupMembers = membersInCat.filter(m => m.familyHeadId === headId);
         if (groupMembers.length > 0) {
-          const headMatches = items.some(opt => opt.id === headId) && matchedSet.has(headId);
+          const headMatches = matchedSet.has(headId);
           const matchedMembers = groupMembers.filter(m => matchedSet.has(m.id));
           
           if (headMatches || matchedMembers.length > 0) {
@@ -202,7 +220,7 @@ export default function SearchableDropdown({
                                 className={`w-full text-left px-2 py-1 text-xs rounded transition-colors block truncate ${
                                   m.id === value 
                                     ? 'bg-green-700 text-white font-bold' 
-                                    : 'text-slate-600 hover:bg-green-50/50'
+                                    : 'text-slate-650 hover:bg-green-50/50'
                                 }`}
                               >
                                 ├─ {m.name} {m.relationship ? `(${m.relationship}${m.gender ? ` - ${m.gender}` : ''})` : (m.gender ? `(${m.gender})` : '')}

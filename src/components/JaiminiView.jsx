@@ -3,11 +3,23 @@
 // ============================================================================
 
 import React, { useState, useMemo } from 'react';
-import { Compass, Sparkles, Clock, X, Settings, ArrowLeft, Layers } from 'lucide-react';
+import { 
+  Compass, Sparkles, Clock, X, Settings, ArrowLeft, Layers, 
+  Crown, Heart, BookOpen, Star, ShieldCheck, Eye, Flame, Award, Sun, Zap, Info
+} from 'lucide-react';
 import { AstroEngine, getPositionsForProfile } from '../utils/ephemerisEngine';
-import { calculateCharaKarakas, getRashiAspects, generateJaiminiInsights, calculateArudhaLagna, calculateUpapadaLagna } from '../utils/jaiminiEngine';
-import SearchableDropdown from './SearchableDropdown';
-import PreciseCalculationToggle from './PreciseCalculationToggle';
+import { 
+  calculateCharaKarakas, 
+  getRashiAspects, 
+  generateJaiminiInsights, 
+  calculateArudhaLagna, 
+  calculateUpapadaLagna,
+  calculateAllArudhaPadas,
+  calculateKarakamsha,
+  calculateJaiminiYogas,
+  calculateArgalaForSign,
+  getFastingDay
+} from '../utils/jaiminiEngine';
 
 const RASHIS_META = [
   { index: 0, name: 'Aries', sanskrit: 'Mesha', type: 'Cardinal' },
@@ -24,32 +36,24 @@ const RASHIS_META = [
   { index: 11, name: 'Pisces', sanskrit: 'Meena', type: 'Mutable' }
 ];
 
-const numOr = (value, fallback) => {
-  const n = Number(value);
-  return Number.isFinite(n) ? n : fallback;
-};
-
-const safeStr = (str, delimiter) => {
-  if (typeof str !== 'string' || !str) return '';
-  return str.split(delimiter)[0] || '';
-};
-
-export default function JaiminiView({ savedProfiles, onBack, currentProfileName, onSelectProfile }) {
-  const sortedProfiles = useMemo(() => {
-    if (!savedProfiles) return [];
-    return [...savedProfiles]
-      .filter(p => p && p.name)
-      .sort((a, b) => {
-        const nameA = String(a.name).trim().toLowerCase();
-        const nameB = String(b.name).trim().toLowerCase();
-        return nameA.localeCompare(nameB);
-      });
-  }, [savedProfiles]);
-
-  const [selectedProfile, setSelectedProfile] = useState(currentProfileName || sortedProfiles[0]?.name || '');
-  const [searchQuery, setSearchQuery] = useState('');
+export default function JaiminiView({ 
+  profile, 
+  onBack, 
+  savedProfiles, 
+  currentProfileName, 
+  onSelectProfile 
+}) {
   const [chartStyle, setChartStyle] = useState('south'); // 'south' or 'north'
-  const [selectedRasi, setSelectedRasi] = useState(0);
+  const [activeTab, setActiveTab] = useState('lagnas'); // 'lagnas', 'karakas', 'arudhas', 'yogas', 'insights'
+
+  const activeProfile = profile || (() => {
+    try {
+      const saved = localStorage.getItem('astroFormData');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  })();
 
   const [preciseToggle, setPreciseToggle] = useState(() => localStorage.getItem('use_precise_api') === 'true');
   const [calcTrigger, setCalcTrigger] = useState(0);
@@ -69,107 +73,23 @@ export default function JaiminiView({ savedProfiles, onBack, currentProfileName,
     };
   }, []);
 
-  const [expandedFolders, setExpandedFolders] = useState({
-    Family: true,
-    Friend: true,
-    Patient: true,
-    Facebook: true,
-    Client: true,
-    Other: true
-  });
-
-  const toggleFolder = (key) => {
-    setExpandedFolders(prev => ({ ...prev, [key]: !prev[key] }));
-  };
-
-  const filteredProfiles = useMemo(() => {
-    if (!searchQuery) return sortedProfiles;
-    return sortedProfiles.filter(p => 
-      p.name?.toLowerCase().includes(searchQuery.toLowerCase())
-    );
-  }, [sortedProfiles, searchQuery]);
-
-  const groupedCategories = useMemo(() => {
-    const matchedSet = new Set(filteredProfiles.map(o => o.id));
-    const categoriesList = ["Family", "Friend", "Patient", "Facebook", "Client", "Other"];
-    
-    const catMap = {};
-    categoriesList.forEach(c => { catMap[c] = []; });
-    
-    sortedProfiles.forEach(opt => {
-      const cat = opt.category || "Family";
-      if (!catMap[cat]) {
-        catMap[cat] = [];
-      }
-      catMap[cat].push(opt);
-    });
-    
-    const result = [];
-    categoriesList.forEach(catName => {
-      const items = catMap[catName];
-      if (!items || items.length === 0) return;
-
-      const headsInCat = items.filter(opt => !opt.familyHeadId || opt.familyHeadId === opt.id);
-      const membersInCat = items.filter(opt => opt.familyHeadId && opt.familyHeadId !== opt.id);
-      
-      const referencedHeadIds = new Set(membersInCat.map(m => m.familyHeadId));
-      const allHeadsMap = new Map();
-      headsInCat.forEach(h => allHeadsMap.set(h.id, h));
-      
-      referencedHeadIds.forEach(headId => {
-        if (!allHeadsMap.has(headId)) {
-          const globalHead = sortedProfiles.find(o => o.id === headId);
-          if (globalHead) {
-            allHeadsMap.set(headId, globalHead);
-          }
-        }
-      });
-      
-      const groups = [];
-      const groupedItemIds = new Set();
-      
-      allHeadsMap.forEach((head, headId) => {
-        const groupMembers = membersInCat.filter(m => m.familyHeadId === headId);
-        if (groupMembers.length > 0) {
-          const headMatches = items.some(opt => opt.id === headId) && matchedSet.has(headId);
-          const matchedMembers = groupMembers.filter(m => matchedSet.has(m.id));
-          
-          if (headMatches || matchedMembers.length > 0) {
-            groups.push({
-              head,
-              showHead: headMatches,
-              members: matchedMembers
-            });
-            if (headMatches) groupedItemIds.add(headId);
-            matchedMembers.forEach(m => groupedItemIds.add(m.id));
-          }
-        }
-      });
-      
-      const standaloneItems = items.filter(opt => matchedSet.has(opt.id) && !groupedItemIds.has(opt.id));
-
-      if (groups.length > 0 || standaloneItems.length > 0) {
-        result.push({
-          categoryName: catName,
-          groups,
-          standaloneItems
-        });
-      }
-    });
-
-    return result;
-  }, [sortedProfiles, filteredProfiles]);
-
-  const profile = useMemo(() => {
-    return savedProfiles.find(p => p.name === selectedProfile) || savedProfiles[0];
-  }, [selectedProfile, savedProfiles]);
-
   const coreAstro = useMemo(() => {
-    return getPositionsForProfile(profile);
-  }, [profile, preciseToggle, calcTrigger]);
+    if (!activeProfile) return null;
+    return getPositionsForProfile(activeProfile);
+  }, [activeProfile, preciseToggle, calcTrigger]);
+
+  const lagnaIndex = coreAstro ? coreAstro.lagnaIndex : 0;
+  const [selectedRasi, setSelectedRasi] = useState(lagnaIndex);
+
+  // Sync selected rasi when profile or lagna changes
+  React.useEffect(() => {
+    if (coreAstro && typeof coreAstro.lagnaIndex === 'number') {
+      setSelectedRasi(coreAstro.lagnaIndex);
+    }
+  }, [coreAstro?.lagnaIndex, activeProfile?.id, activeProfile?.dob, activeProfile?.time]);
 
   const natalPlanets = useMemo(() => {
-    if (!coreAstro) return [];
+    if (!coreAstro || !Array.isArray(coreAstro.planets)) return [];
     return coreAstro.planets.map(p => ({ 
       planet: p.planet, 
       fullDegree: p.fullDegree, 
@@ -178,8 +98,6 @@ export default function JaiminiView({ savedProfiles, onBack, currentProfileName,
       rasiDegrees: (p.fullDegree % 30)
     }));
   }, [coreAstro]);
-
-  const lagnaIndex = coreAstro ? coreAstro.lagnaIndex : 0;
 
   const charaKarakas = useMemo(() => {
     if (!natalPlanets || natalPlanets.length === 0) return null;
@@ -221,15 +139,61 @@ export default function JaiminiView({ savedProfiles, onBack, currentProfileName,
     return housePlacements;
   }, [lagnaIndex, rasiPlacements]);
 
+  // All 12 Arudhas
+  const allArudhas = useMemo(() => {
+    return calculateAllArudhaPadas(lagnaIndex, rasiPlacements);
+  }, [lagnaIndex, rasiPlacements]);
+
+  // Arudha Lagna (AL / A1)
+  const arudhaLagna = useMemo(() => {
+    return allArudhas.find(a => a.house === 1) || calculateArudhaLagna(lagnaIndex, rasiPlacements);
+  }, [allArudhas, lagnaIndex, rasiPlacements]);
+
+  // Upapada Lagna (UL / A12)
+  const upapadaLagna = useMemo(() => {
+    return calculateUpapadaLagna(lagnaIndex, rasiPlacements);
+  }, [lagnaIndex, rasiPlacements]);
+
+  // Darapada (A7)
+  const darapadaA7 = useMemo(() => {
+    return allArudhas.find(a => a.house === 7) || null;
+  }, [allArudhas]);
+
+  // Atmakaraka Planet Object & Karakamsha Lagna
+  const akPlanetObj = useMemo(() => {
+    if (!charaKarakas?.byKaraka?.AK) return null;
+    return natalPlanets.find(p => p.planet === charaKarakas.byKaraka.AK.planet) || null;
+  }, [charaKarakas, natalPlanets]);
+
+  const karakamshaLagna = useMemo(() => {
+    return calculateKarakamsha(akPlanetObj, natalPlanets, lagnaIndex);
+  }, [akPlanetObj, natalPlanets, lagnaIndex]);
+
+  // Jaimini Raja Yogas
+  const jaiminiYogas = useMemo(() => {
+    return calculateJaiminiYogas(charaKarakas, arudhaLagna, darapadaA7, natalPlanets, lagnaIndex);
+  }, [charaKarakas, arudhaLagna, darapadaA7, natalPlanets, lagnaIndex]);
+
+  // Argala for currently selected sign
+  const activeArgala = useMemo(() => {
+    return calculateArgalaForSign(selectedRasi, natalPlanets);
+  }, [selectedRasi, natalPlanets]);
+
+  // Lagna Lord
+  const lagnaLord = useMemo(() => {
+    const lagnaLords = ['Mars', 'Venus', 'Mercury', 'Moon', 'Sun', 'Mercury', 'Venus', 'Mars', 'Jupiter', 'Saturn', 'Saturn', 'Jupiter'];
+    return lagnaLords[lagnaIndex] || 'Mars';
+  }, [lagnaIndex]);
+
+  // Paka Lagna (where Lagna lord resides)
+  const pakaLagnaIndex = useMemo(() => {
+    return rasiPlacements && lagnaLord ? rasiPlacements[lagnaLord] : null;
+  }, [lagnaLord, rasiPlacements]);
+
   const jaiminiInsights = useMemo(() => {
     if (lagnaIndex === undefined || !rasiPlacements || !placements || !calculatedKarakas) return [];
-    
-    const al = calculateArudhaLagna(lagnaIndex, rasiPlacements);
-    const ul = calculateUpapadaLagna(lagnaIndex, rasiPlacements);
-    
-    // Pass the house and sign placements to generate highly specific text
-    return generateJaiminiInsights(calculatedKarakas, al, ul, placements, rasiPlacements, lagnaIndex);
-  }, [calculatedKarakas, lagnaIndex, rasiPlacements, placements]);
+    return generateJaiminiInsights(calculatedKarakas, arudhaLagna, upapadaLagna, placements, rasiPlacements, lagnaIndex);
+  }, [calculatedKarakas, lagnaIndex, rasiPlacements, placements, arudhaLagna, upapadaLagna]);
 
   const adjacentExcludedIndex = useMemo(() => {
     const rasiMeta = RASHIS_META[selectedRasi];
@@ -267,18 +231,44 @@ export default function JaiminiView({ savedProfiles, onBack, currentProfileName,
   const renderSouthCellContent = (rasiIdx) => {
     const isLagna = lagnaIndex === rasiIdx;
     const occupants = natalPlanets.filter(p => p.rasiIndex === rasiIdx);
+    const isAL = arudhaLagna?.signIndex === rasiIdx;
+    const isUL = upapadaLagna?.signIndex === rasiIdx;
+    const isKL = karakamshaLagna?.signIndex === rasiIdx;
+    const isA7 = darapadaA7?.signIndex === rasiIdx;
 
     return (
       <div className="flex-1 flex flex-col justify-between p-1 md:p-1.5 h-full relative">
-        <div className="flex justify-between items-start">
+        <div className="flex justify-between items-start flex-wrap gap-0.5">
           <span className="text-[9px] font-bold opacity-40 uppercase tracking-tight">
             {RASHIS_META[rasiIdx].name.substring(0, 3)}
           </span>
-          {isLagna && (
-            <span className="text-[8px] bg-red-100 text-red-700 px-1 py-0.5 rounded font-black">
-              ASC
-            </span>
-          )}
+          <div className="flex items-center gap-0.5 flex-wrap justify-end">
+            {isLagna && (
+              <span className="text-[7.5px] bg-red-100 text-red-700 px-1 py-0.2 rounded font-black shadow-xs" title="Janma Lagna (Ascendant)">
+                ASC
+              </span>
+            )}
+            {isAL && (
+              <span className="text-[7px] bg-amber-100 text-amber-900 border border-amber-400 px-1 py-0.2 rounded font-black shadow-xs" title="Arudha Lagna (AL / A1)">
+                AL
+              </span>
+            )}
+            {isUL && (
+              <span className="text-[7px] bg-rose-100 text-rose-800 border border-rose-400 px-1 py-0.2 rounded font-black shadow-xs" title="Upapada Lagna (UL / A12)">
+                UL
+              </span>
+            )}
+            {isKL && (
+              <span className="text-[7px] bg-indigo-100 text-indigo-800 border border-indigo-400 px-1 py-0.2 rounded font-black shadow-xs" title="Karakamsha Lagna (KL)">
+                KL
+              </span>
+            )}
+            {isA7 && (
+              <span className="text-[7px] bg-teal-100 text-teal-800 border border-teal-400 px-1 py-0.2 rounded font-black shadow-xs" title="Darapada (A7)">
+                A7
+              </span>
+            )}
+          </div>
         </div>
 
         <div className="flex-1 flex flex-wrap content-center justify-center gap-1 my-1">
@@ -330,183 +320,15 @@ export default function JaiminiView({ savedProfiles, onBack, currentProfileName,
 
   return (
     <div className="min-h-screen bg-[#ececd6] text-slate-800 font-sans antialiased flex flex-col">
-      {/* HEADER BAR (AstroWatch-style) */}
-      <div className="h-12 bg-white/80 border-b border-slate-200 shadow-sm flex items-center justify-between px-4 shrink-0">
-        <div className="flex items-center gap-3">
-          <button onClick={onBack} className="p-1.5 hover:bg-slate-100 rounded text-slate-600 transition-colors" title="Back to Dashboard">
-            <ArrowLeft size={16} />
-          </button>
-          <div className="font-serif text-sm font-bold text-amber-900 hidden sm:block">
-            🕉️ Jaimini Analytical Studio
-          </div>
-        </div>
-        <div>
-          <PreciseCalculationToggle />
-        </div>
-        <div className="text-right text-[10px] sm:text-xs truncate max-w-[260px] text-emerald-950 font-bold font-serif">
-          {profile ? `${profile.name} | ${profile.dob} | ${profile.time || '12:00'}` : 'No Active Profile'}
-        </div>
-      </div>
-
       {/* MAIN CONTAINER */}
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-4 p-4">
-        
-        {/* SIDEBAR: Profile selection (AstroWatch-style) */}
-        <aside className="w-full lg:w-[250px] shrink-0 bg-white/85 border border-slate-200 rounded-lg shadow-sm p-3 flex flex-col gap-2 max-h-[220px] lg:max-h-[calc(100vh-80px)]">
-          <div className="relative flex items-center">
-            <input
-              type="text"
-              placeholder="🔍 Search profiles..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full px-2 py-1 text-xs bg-white border border-slate-300 rounded focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none transition-all text-slate-800"
-              onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
-            />
-            {searchQuery && (
-              <button 
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute right-2 text-slate-400 hover:text-slate-600 focus:outline-none"
-              >
-                <X size={12} />
-              </button>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
-            <Sparkles size={14} className="text-blue-500 shrink-0" />
-            <SearchableDropdown
-              options={sortedProfiles}
-              value={sortedProfiles.find(p => p.name === selectedProfile)?.id}
-              onChange={id => {
-                const found = sortedProfiles.find(p => p.id === id);
-                if (found) {
-                  setSelectedProfile(found.name);
-                  if (onSelectProfile) onSelectProfile(found);
-                }
-              }}
-              placeholder="Select Profile"
-              className="flex-1 min-w-0"
-              buttonClassName="w-full bg-emerald-50 border border-emerald-200 text-emerald-955 text-xs font-bold font-serif"
-              groupByCategory={true}
-            />
-            <Compass size={14} className="text-emerald-700 shrink-0" />
-          </div>
-          <div className="text-[10px] text-slate-500 px-1 font-serif">Active profile synced</div>
-
-          {/* Directory List */}
-          <div className="flex-1 min-h-0 overflow-y-auto border-t border-slate-100 pt-1 space-y-2">
-            {filteredProfiles.length > 0 ? (
-              groupedCategories.map((catGroup) => {
-                const isCatExpanded = expandedFolders[catGroup.categoryName] !== false;
-                return (
-                  <div key={catGroup.categoryName} className="space-y-1">
-                    <button
-                      type="button"
-                      onClick={() => toggleFolder(catGroup.categoryName)}
-                      className="w-full px-2 py-1 text-[10px] uppercase font-extrabold tracking-wider bg-emerald-50 hover:bg-emerald-100 rounded flex items-center justify-between text-left font-serif text-emerald-950 transition-colors"
-                    >
-                      <span className="flex items-center gap-1">
-                        <span>{isCatExpanded ? '📂' : '📁'}</span>
-                        {catGroup.categoryName}
-                      </span>
-                      <span className="text-[8px] opacity-60">{isCatExpanded ? '▼' : '▶'}</span>
-                    </button>
-                    
-                    {isCatExpanded && (
-                      <div className="pl-1.5 space-y-1.5 border-l border-emerald-800/10 ml-1">
-                        {catGroup.groups.map((fam) => {
-                          const famKey = `family_${fam.head.id}`;
-                          const isFamExpanded = expandedFolders[famKey] !== false;
-                          return (
-                            <div key={fam.head.id} className="space-y-0.5">
-                              <button
-                                type="button"
-                                onClick={() => toggleFolder(famKey)}
-                                className="w-full px-1.5 py-0.5 text-[9px] font-bold text-amber-800 hover:text-amber-900 bg-amber-50/50 hover:bg-amber-50 rounded flex items-center justify-between text-left transition-colors"
-                              >
-                                <span className="flex items-center gap-1">
-                                  <span>👨‍👩‍👧‍👦</span>
-                                  {fam.head.name}'s Group
-                                </span>
-                                <span className="text-[7px] opacity-60">{isFamExpanded ? '▼' : '▶'}</span>
-                              </button>
-                              
-                              {isFamExpanded && (
-                                <div className="pl-2 border-l border-amber-800/10 ml-1 space-y-0.5">
-                                  {fam.showHead && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setSelectedProfile(fam.head.name);
-                                        if (onSelectProfile) onSelectProfile(fam.head);
-                                      }}
-                                      className={`w-full text-left px-2 py-1 text-xs font-serif truncate block ${
-                                        fam.head.name === selectedProfile ? 'bg-slate-600 text-white font-bold' : 'text-emerald-950 hover:bg-emerald-50'
-                                      }`}
-                                    >
-                                      {fam.head.name} (Self)
-                                    </button>
-                                  )}
-                                  {fam.members.map((m) => {
-                                    const isActive = m.name === selectedProfile;
-                                    return (
-                                      <button
-                                        type="button"
-                                        key={m.id}
-                                        onClick={() => {
-                                          setSelectedProfile(m.name);
-                                          if (onSelectProfile) onSelectProfile(m);
-                                        }}
-                                        className={`w-full text-left px-2 py-1 text-xs font-serif truncate block ${
-                                          isActive ? 'bg-slate-600 text-white font-bold' : 'text-slate-600 hover:bg-emerald-50'
-                                        }`}
-                                      >
-                                        ├─ {m.name} {m.relationship ? `(${m.relationship})` : ''}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-
-                        {catGroup.standaloneItems.map((p) => {
-                          const isActive = p.name === selectedProfile;
-                          return (
-                            <button
-                              key={p.id}
-                              type="button"
-                              onClick={() => {
-                                setSelectedProfile(p.name);
-                                if (onSelectProfile) onSelectProfile(p);
-                              }}
-                              className={`w-full text-left px-2 py-1 text-xs font-serif truncate block ${
-                                isActive ? 'bg-slate-600 text-white font-bold' : 'text-emerald-950 hover:bg-emerald-50'
-                              }`}
-                            >
-                              {p.name}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              })
-            ) : (
-              <div className="text-center text-[10px] text-slate-400 py-3 font-serif">No profiles found</div>
-            )}
-          </div>
-        </aside>
-
+      <div className="flex-grow min-h-0 flex flex-col gap-4 p-3 md:p-4">
         {/* CENTER MAIN STAGE */}
-        <main className="flex-grow min-w-0 bg-[#fdfde8] border border-amber-200 rounded-2xl shadow-lg p-5 flex flex-col md:flex-row gap-6 overflow-y-auto h-[calc(100vh-80px)]">
+        <main className="flex-grow min-w-0 bg-[#fdfde8] border border-amber-200 rounded-2xl shadow-lg p-4 md:p-5 flex flex-col lg:flex-row gap-5 overflow-y-auto">
           
-          {/* COLUMN 1: CLICKABLE CHART */}
-          <div className="flex-1 flex flex-col items-center">
+          {/* COLUMN 1: CLICKABLE CHART & DRISHTI / ARGALA */}
+          <div className="w-full lg:w-[380px] xl:w-[420px] shrink-0 flex flex-col items-center">
             {/* Chart type switcher */}
-            <div className="mb-4 flex bg-slate-800 rounded-full p-0.5 text-[10px] font-black shadow-md">
+            <div className="mb-3 flex bg-slate-800 rounded-full p-0.5 text-[10px] font-black shadow-md">
               <button 
                 onClick={() => setChartStyle('south')} 
                 className={`px-3 py-1 rounded-full text-white transition-all ${chartStyle === 'south' ? 'bg-amber-600 shadow' : 'opacity-60'}`}
@@ -522,11 +344,11 @@ export default function JaiminiView({ savedProfiles, onBack, currentProfileName,
             </div>
 
             {/* Clickable chart area */}
-            <div className="relative w-full max-w-[320px] xl:max-w-[400px] aspect-square flex items-center justify-center">
+            <div className="relative w-full max-w-[340px] xl:max-w-[400px] aspect-square flex items-center justify-center">
               {chartStyle === 'south' ? (
                 /* SOUTH INDIAN GRID */
                 <div className="w-full h-full grid grid-cols-4 grid-rows-4 border-2 border-amber-800 bg-white shadow-md rounded-lg overflow-hidden shrink-0">
-                  <div className="col-start-2 col-end-4 row-start-2 row-end-4 flex flex-col items-center justify-center text-center p-3 border border-amber-800/10 bg-[#fbfbf0]">
+                  <div className="col-start-2 col-end-4 row-start-2 row-end-4 flex flex-col items-center justify-center text-center p-2 border border-amber-800/10 bg-[#fbfbf0]">
                     <span className="text-xs font-black tracking-wide text-amber-900 font-serif">
                       {selectedRasiMeta.name}
                     </span>
@@ -536,6 +358,13 @@ export default function JaiminiView({ savedProfiles, onBack, currentProfileName,
                     <span className="text-[7px] text-emerald-700 font-bold tracking-tight uppercase leading-none mt-1">
                       ACTIVE DRISHTI
                     </span>
+                    <div className="flex flex-wrap gap-1 justify-center mt-2">
+                      <span className="text-[6.5px] px-1 bg-red-50 text-red-700 rounded border border-red-200 font-bold">ASC</span>
+                      <span className="text-[6.5px] px-1 bg-amber-50 text-amber-900 rounded border border-amber-200 font-bold">AL</span>
+                      <span className="text-[6.5px] px-1 bg-rose-50 text-rose-800 rounded border border-rose-200 font-bold">UL</span>
+                      <span className="text-[6.5px] px-1 bg-indigo-50 text-indigo-800 rounded border border-indigo-200 font-bold">KL</span>
+                      <span className="text-[6.5px] px-1 bg-teal-50 text-teal-800 rounded border border-teal-200 font-bold">A7</span>
+                    </div>
                   </div>
 
                   {southGrid.map(cell => {
@@ -547,9 +376,9 @@ export default function JaiminiView({ savedProfiles, onBack, currentProfileName,
                     if (isSelected) {
                       cellColorClass = "bg-amber-100 hover:bg-amber-200 border-2 border-amber-600 ring-1 ring-amber-300 z-20 shadow-inner";
                     } else if (isAspected) {
-                      cellColorClass = "bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 shadow-sm";
+                      cellColorClass = "bg-emerald-50 hover:bg-emerald-100 border border-emerald-400 z-10";
                     } else if (isExcluded) {
-                      cellColorClass = "bg-rose-50 hover:bg-rose-100 border border-rose-200";
+                      cellColorClass = "bg-rose-50 hover:bg-rose-100 border border-rose-300 opacity-90";
                     }
 
                     return (
@@ -616,21 +445,29 @@ export default function JaiminiView({ savedProfiles, onBack, currentProfileName,
                     const rasiIdx = (lagnaIndex + house.h - 1) % 12;
                     const isLagna = rasiIdx === lagnaIndex;
                     const occupants = natalPlanets.filter(p => p.rasiIndex === rasiIdx);
+                    const isAL = arudhaLagna?.signIndex === rasiIdx;
+                    const isUL = upapadaLagna?.signIndex === rasiIdx;
+                    const isKL = karakamshaLagna?.signIndex === rasiIdx;
+                    const isA7 = darapadaA7?.signIndex === rasiIdx;
 
                     return (
                       <div 
                         key={`north-overlay-${house.h}`}
-                        className="absolute flex flex-col items-center justify-center transform -translate-x-1/2 -translate-y-1/2 w-[20%] h-[20%] pointer-events-none"
+                        className="absolute flex flex-col items-center justify-center transform -translate-x-1/2 -translate-y-1/2 w-[22%] h-[22%] pointer-events-none"
                         style={{ left: `${house.x}%`, top: `${house.y}%` }}
                       >
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-0.5 flex-wrap justify-center pointer-events-none">
                           <span className={`text-[9px] font-bold ${isLagna ? 'text-red-600 font-extrabold' : 'text-slate-400'}`}>
                             {rasiIdx + 1}
                           </span>
-                          {isLagna && <span className="text-[7px] text-red-600 font-black uppercase">Asc</span>}
+                          {isLagna && <span className="text-[6.5px] text-red-600 font-black uppercase">Asc</span>}
+                          {isAL && <span className="text-[6.5px] bg-amber-200 text-amber-900 px-0.5 rounded font-black">AL</span>}
+                          {isUL && <span className="text-[6.5px] bg-rose-200 text-rose-900 px-0.5 rounded font-black">UL</span>}
+                          {isKL && <span className="text-[6.5px] bg-indigo-200 text-indigo-900 px-0.5 rounded font-black">KL</span>}
+                          {isA7 && <span className="text-[6.5px] bg-teal-200 text-teal-900 px-0.5 rounded font-black">A7</span>}
                         </div>
                         
-                        <div className="flex flex-wrap content-center justify-center gap-1 mt-1">
+                        <div className="flex flex-wrap content-center justify-center gap-1 mt-0.5">
                           {occupants.map(p => {
                             const karaka = planetKarakaMap[p.planet];
                             return (
@@ -651,18 +488,18 @@ export default function JaiminiView({ savedProfiles, onBack, currentProfileName,
               )}
             </div>
             
-            {/* Aspect explanations */}
-            <div className="w-full mt-5 bg-white border border-amber-200/50 rounded-2xl p-4 shadow-sm text-xs">
-              <h4 className="font-extrabold text-slate-800 uppercase tracking-tight mb-2 flex items-center gap-1.5 font-serif">
+            {/* Aspect details */}
+            <div className="w-full mt-4 bg-white border border-amber-200/50 rounded-2xl p-3.5 shadow-sm text-xs space-y-2">
+              <h4 className="font-extrabold text-slate-800 uppercase tracking-tight flex items-center gap-1.5 font-serif">
                 <span>☸️</span> {selectedRasiMeta.name} ({selectedRasiMeta.sanskrit}) — {selectedRasiMeta.type} Aspect Details
               </h4>
-              <p className="text-slate-600 leading-relaxed mb-3">
-                {getRuleExplanation(selectedRasiMeta)} Aspected signs receive aspects from any occupant in {selectedRasiMeta.name}.
+              <p className="text-slate-600 leading-snug text-[11px]">
+                {getRuleExplanation(selectedRasiMeta)} Occupants in {selectedRasiMeta.name} aspect these signs.
               </p>
 
-              <div className="space-y-2">
-                <div className="flex flex-wrap gap-1.5 items-center">
-                  <span className="font-bold text-slate-700 text-[10px] uppercase">Aspected Signs:</span>
+              <div className="space-y-1.5 pt-1">
+                <div className="flex flex-wrap gap-1 items-center">
+                  <span className="font-bold text-slate-700 text-[10px] uppercase">Aspected:</span>
                   {aspectedIndices.map(idx => {
                     const r = RASHIS_META[idx];
                     return (
@@ -677,8 +514,8 @@ export default function JaiminiView({ savedProfiles, onBack, currentProfileName,
                   })}
                 </div>
                 {adjacentExcludedIndex !== null && (
-                  <div className="flex flex-wrap gap-1.5 items-center">
-                    <span className="font-bold text-slate-700 text-[10px] uppercase">Adjacent Excluded:</span>
+                  <div className="flex flex-wrap gap-1 items-center">
+                    <span className="font-bold text-slate-700 text-[10px] uppercase">Excluded:</span>
                     <span 
                       className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-extrabold text-[9px] cursor-pointer hover:bg-rose-200"
                       onClick={() => setSelectedRasi(adjacentExcludedIndex)}
@@ -689,15 +526,70 @@ export default function JaiminiView({ savedProfiles, onBack, currentProfileName,
                 )}
               </div>
             </div>
+
+            {/* Argala & Virodha Argala for Selected Sign */}
+            <div className="w-full mt-3 bg-gradient-to-br from-amber-50/60 to-white border border-amber-200/70 rounded-2xl p-3.5 shadow-sm text-xs">
+              <div className="flex items-center justify-between mb-2">
+                <h4 className="font-extrabold text-amber-900 uppercase tracking-tight flex items-center gap-1.5 font-serif text-[11px]">
+                  <span>⚡</span> Argala on {selectedRasiMeta.name}
+                </h4>
+                <span className="text-[9px] bg-amber-200/80 text-amber-900 px-1.5 py-0.2 rounded font-bold">Interventions</span>
+              </div>
+              <p className="text-slate-500 text-[10px] mb-2 leading-tight">
+                Argala (decisive influence) intervenes from 2nd, 4th, 11th (and 5th), obstructed by opposite houses.
+              </p>
+              <div className="space-y-1.5">
+                {activeArgala.map((arg, i) => (
+                  <div key={i} className="p-1.5 rounded-lg bg-white border border-amber-100 flex items-center justify-between text-[10px]">
+                    <div>
+                      <span className="font-bold text-slate-800">{arg.house}H ({arg.signName})</span>
+                      <span className="text-slate-400 ml-1">[{arg.planets.length > 0 ? arg.planets.join(', ') : 'None'}]</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className={`text-[8.5px] px-1.5 py-0.2 rounded font-extrabold ${
+                        arg.status.includes('Active') ? 'bg-emerald-100 text-emerald-800' :
+                        arg.status.includes('Obstructed') ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-500'
+                      }`}>
+                        {arg.status.includes('Active') ? 'Active Argala' : arg.status.includes('Obstructed') ? 'Obstructed' : 'Neutral'}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
 
-          {/* COLUMN 2: CHARA KARAKAS TABLE */}
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2 mb-4">
-              <span className="text-xl">🔮</span>
-              <h3 className="text-md font-black text-slate-800 tracking-tight uppercase font-serif">
-                7-Chara Karakas (Highest to Lowest Sign Degrees)
-              </h3>
+          {/* COLUMN 2: TABBED ANALYSIS STUDIO */}
+          <div className="flex-1 min-w-0 flex flex-col">
+            
+            {/* TAB NAVIGATION BAR */}
+            <div className="flex flex-wrap items-center gap-1.5 mb-4 border-b border-amber-200/60 pb-3">
+              {[
+                { id: 'lagnas', label: '🏛️ Special Lagnas', desc: 'AL, UL, KL, Ishta' },
+                { id: 'karakas', label: '🔮 7-Chara Karakas', desc: 'Planetary Ranks' },
+                { id: 'arudhas', label: '📜 12 Arudhas', desc: 'Padas A1-A12' },
+                { id: 'yogas', label: '👑 Jaimini Yogas', count: jaiminiYogas.length },
+                { id: 'insights', label: '✨ Jaimini Sutras', desc: 'Interpretations' }
+              ].map(tab => (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shadow-xs ${
+                    activeTab === tab.id
+                      ? 'bg-amber-700 text-white shadow-md'
+                      : 'bg-white/90 text-slate-700 hover:bg-amber-100/70 border border-slate-200'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  {tab.count !== undefined && (
+                    <span className={`text-[9px] px-1.5 py-0.2 rounded-full font-black ${
+                      activeTab === tab.id ? 'bg-amber-900 text-amber-200' : 'bg-amber-200 text-amber-900'
+                    }`}>
+                      {tab.count}
+                    </span>
+                  )}
+                </button>
+              ))}
             </div>
 
             {!charaKarakas || !charaKarakas.sortedList || charaKarakas.sortedList.length === 0 ? (
@@ -706,89 +598,329 @@ export default function JaiminiView({ savedProfiles, onBack, currentProfileName,
               </div>
             ) : (
               <>
-                <div className="overflow-x-auto border border-slate-100 rounded-xl shadow-sm bg-white">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="bg-slate-800 text-white font-bold uppercase tracking-wider font-mono text-[9px]">
-                        <th className="p-2.5">Rank</th>
-                        <th className="p-2.5">Planet</th>
-                        <th className="p-2.5">Sign Degree</th>
-                        <th className="p-2.5">Karaka</th>
-                        <th className="p-2.5">Significance</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-                      {charaKarakas.sortedList.map((item, idx) => {
-                        const currentRasiIdx = natalPlanets.find(p => p.planet === item.planet)?.rasiIndex ?? 0;
-                        return (
-                          <tr key={item.planet} className="hover:bg-slate-50 transition-colors">
-                            <td className="p-2.5 text-slate-400 font-bold">{idx + 1}</td>
-                            <td className="p-2.5 font-bold text-slate-900">
-                              <span className={AstroEngine.PLANET_TEXT_COLORS[item.planet]}>
-                                {item.planet}
-                              </span>
-                              <span className="text-[9px] text-slate-400 ml-1 font-normal">
-                                in {RASHIS_META[currentRasiIdx].name.substring(0,3)}
-                              </span>
-                            </td>
-                            <td className="p-2.5 text-slate-500 font-mono">{formatDms(item.degree)}</td>
-                            <td className="p-2.5">
-                              <span className="inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-black tracking-wide text-[9px]">
-                                {item.label}
-                              </span>
-                            </td>
-                            <td className="p-2.5 text-slate-500 italic text-[11px]">{item.fullName}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden mt-4">
-                  <div className="bg-slate-800 p-3">
-                    <h3 className="text-white font-bold uppercase tracking-wider text-sm flex items-center gap-2">
-                      <span>📜</span> Jaimini Sutras: Soul & Destiny Interpretation
-                    </h3>
-                  </div>
-                  <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-4 max-h-[420px] overflow-y-auto">
-                    {jaiminiInsights.map((insight, idx) => (
-                      <div key={idx} className={`p-4 rounded-lg border ${insight.bg} border-opacity-50 ${insight.color}`}>
-                         <h4 className="font-black text-sm mb-2">{insight.question}</h4>
-                         <p className="text-xs font-medium opacity-90 leading-relaxed">{insight.answer}</p>
+                {/* TAB 1: SPECIAL LAGNAS & ISHTA DEVATA */}
+                {activeTab === 'lagnas' && (
+                  <div className="space-y-4">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                      
+                      {/* Arudha Lagna (AL) Card */}
+                      <div className="bg-gradient-to-br from-amber-50 via-white to-amber-50/30 border border-amber-300/80 rounded-xl p-3.5 shadow-xs relative overflow-hidden">
+                        <div className="flex items-center justify-between border-b border-amber-200 pb-2 mb-2.5">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-lg">🌟</span>
+                            <span className="font-extrabold text-amber-950 text-sm font-serif">Arudha Lagna (AL / A1)</span>
+                          </div>
+                          <span className="px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 font-extrabold text-[10px]">
+                            {arudhaLagna ? `${arudhaLagna.signName}` : 'N/A'}
+                          </span>
+                        </div>
+                        <div className="text-xs space-y-1.5 text-slate-700">
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">Position:</span>
+                            <span className="font-bold">{arudhaLagna ? `${arudhaLagna.houseFromLagna}th House from Lagna` : 'N/A'}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">Sign Lord:</span>
+                            <span className="font-bold text-amber-900">{arudhaLagna?.lord || 'N/A'}</span>
+                          </div>
+                          <p className="text-[11px] text-slate-600 pt-1 border-t border-amber-100 leading-snug">
+                            <strong>Public Image & Manifestation:</strong> Governs your worldly status, tangible wealth, career image, and the objective reality people perceive you having.
+                          </p>
+                        </div>
                       </div>
-                    ))}
+
+                      {/* Upapada Lagna (UL) Card */}
+                      <div className="bg-gradient-to-br from-rose-50 via-white to-rose-50/30 border border-rose-300/80 rounded-xl p-3.5 shadow-xs relative overflow-hidden">
+                        <div className="flex items-center justify-between border-b border-rose-200 pb-2 mb-2.5">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-lg">💍</span>
+                            <span className="font-extrabold text-rose-950 text-sm font-serif">Upapada Lagna (UL / A12)</span>
+                          </div>
+                          <span className="px-2 py-0.5 rounded-full bg-rose-200 text-rose-900 font-extrabold text-[10px]">
+                            {upapadaLagna ? `${upapadaLagna.signName}` : 'N/A'}
+                          </span>
+                        </div>
+                        <div className="text-xs space-y-1.5 text-slate-700">
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">Sign Lord:</span>
+                            <span className="font-bold text-rose-900">{upapadaLagna?.lord || 'N/A'}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">Fasting Vrata:</span>
+                            <span className="font-bold text-purple-800">{upapadaLagna ? `${getFastingDay(upapadaLagna.lord)}s` : 'N/A'}</span>
+                          </div>
+                          <p className="text-[11px] text-slate-600 pt-1 border-t border-rose-100 leading-snug">
+                            <strong>Marriage & Domestic Longevity:</strong> Represents the true bond of matrimony. Fasting on {upapadaLagna ? getFastingDay(upapadaLagna.lord) : 'its lord day'} brings marital harmony and mitigates relationship turbulence.
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Karakamsha Lagna (KL) Card */}
+                      <div className="bg-gradient-to-br from-indigo-50 via-white to-indigo-50/30 border border-indigo-300/80 rounded-xl p-3.5 shadow-xs relative overflow-hidden">
+                        <div className="flex items-center justify-between border-b border-indigo-200 pb-2 mb-2.5">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-lg">🕉️</span>
+                            <span className="font-extrabold text-indigo-950 text-sm font-serif">Karakamsha Lagna (KL)</span>
+                          </div>
+                          <span className="px-2 py-0.5 rounded-full bg-indigo-200 text-indigo-900 font-extrabold text-[10px]">
+                            {karakamshaLagna ? `${karakamshaLagna.signName}` : 'N/A'}
+                          </span>
+                        </div>
+                        <div className="text-xs space-y-1.5 text-slate-700">
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">Atmakaraka (AK):</span>
+                            <span className="font-bold text-indigo-900">{karakamshaLagna?.akPlanet || 'N/A'}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">Seat in D9 (Navamsha):</span>
+                            <span className="font-bold">{karakamshaLagna?.signName || 'N/A'}</span>
+                          </div>
+                          <p className="text-[11px] text-slate-600 pt-1 border-t border-indigo-100 leading-snug">
+                            <strong>Soul's Innate Genius:</strong> The Navamsha sign of the soul planet dictates intrinsic talents, subconscious drives, and spiritual capacity.
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Ishta Devata Card */}
+                      <div className="bg-gradient-to-br from-purple-50 via-white to-purple-50/30 border border-purple-300/80 rounded-xl p-3.5 shadow-xs relative overflow-hidden">
+                        <div className="flex items-center justify-between border-b border-purple-200 pb-2 mb-2.5">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-lg">🪷</span>
+                            <span className="font-extrabold text-purple-950 text-sm font-serif">Ishta Devata (Moksha)</span>
+                          </div>
+                          <span className="px-2 py-0.5 rounded-full bg-purple-200 text-purple-900 font-extrabold text-[10px]">
+                            12th from KL
+                          </span>
+                        </div>
+                        <div className="text-xs space-y-1.5 text-slate-700">
+                          <div className="flex justify-between items-center">
+                            <span className="text-slate-500">Presiding Deity:</span>
+                            <span className="font-extrabold text-purple-900 text-[13px]">{karakamshaLagna?.ishtaDevata || 'Lord Vishnu'}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">Moksha Sign:</span>
+                            <span className="font-bold">{karakamshaLagna?.ishtaSignName} (Lord: {karakamshaLagna?.ishtaLord})</span>
+                          </div>
+                          <p className="text-[11px] text-slate-600 pt-1 border-t border-purple-100 leading-snug">
+                            <strong>Liberating Guide:</strong> {karakamshaLagna?.ishtaDesc}. Meditating upon this form of divinity elevates soul consciousness.
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Darapada (A7) Card */}
+                      <div className="bg-gradient-to-br from-teal-50 via-white to-teal-50/30 border border-teal-300/80 rounded-xl p-3.5 shadow-xs">
+                        <div className="flex items-center justify-between border-b border-teal-200 pb-2 mb-2.5">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-lg">🤝</span>
+                            <span className="font-extrabold text-teal-950 text-sm font-serif">Darapada (A7)</span>
+                          </div>
+                          <span className="px-2 py-0.5 rounded-full bg-teal-200 text-teal-900 font-extrabold text-[10px]">
+                            {darapadaA7?.signName || 'N/A'}
+                          </span>
+                        </div>
+                        <div className="text-xs space-y-1 text-slate-700">
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">Sign Lord:</span>
+                            <span className="font-bold">{darapadaA7?.lord || 'N/A'}</span>
+                          </div>
+                          <p className="text-[11px] text-slate-600 pt-1 border-t border-teal-100 leading-snug">
+                            <strong>Partnerships & Attraction:</strong> Arudha of the 7th house. Governs commercial alliances, sexual attraction, contracts, and business clientele.
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Paka Lagna Card */}
+                      <div className="bg-gradient-to-br from-slate-50 via-white to-slate-50/30 border border-slate-300/80 rounded-xl p-3.5 shadow-xs">
+                        <div className="flex items-center justify-between border-b border-slate-200 pb-2 mb-2.5">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-lg">🧠</span>
+                            <span className="font-extrabold text-slate-900 text-sm font-serif">Paka Lagna</span>
+                          </div>
+                          <span className="px-2 py-0.5 rounded-full bg-slate-200 text-slate-800 font-extrabold text-[10px]">
+                            {pakaLagnaIndex !== null ? RASHIS_META[pakaLagnaIndex].name : 'N/A'}
+                          </span>
+                        </div>
+                        <div className="text-xs space-y-1 text-slate-700">
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">Lagna Lord:</span>
+                            <span className="font-bold">{lagnaLord}</span>
+                          </div>
+                          <p className="text-[11px] text-slate-600 pt-1 border-t border-slate-100 leading-snug">
+                            <strong>Seat of Conscious Mind:</strong> Where the Lagna lord sits. Reveals where the intellect and personal vitality naturally channel their focus.
+                          </p>
+                        </div>
+                      </div>
+
+                    </div>
                   </div>
-                </div>
+                )}
+
+                {/* TAB 2: 7-CHARA KARAKAS TABLE */}
+                {activeTab === 'karakas' && (
+                  <div>
+                    <div className="overflow-x-auto border border-slate-100 rounded-xl shadow-sm bg-white">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr className="bg-slate-800 text-white font-bold uppercase tracking-wider font-mono text-[9px]">
+                            <th className="p-2.5">Rank</th>
+                            <th className="p-2.5">Planet</th>
+                            <th className="p-2.5">Sign Degree</th>
+                            <th className="p-2.5">Karaka</th>
+                            <th className="p-2.5">Significance</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
+                          {charaKarakas.sortedList.map((item, idx) => {
+                            const currentRasiIdx = natalPlanets.find(p => p.planet === item.planet)?.rasiIndex ?? 0;
+                            return (
+                              <tr key={item.planet} className="hover:bg-slate-50 transition-colors">
+                                <td className="p-2.5 text-slate-400 font-bold">{idx + 1}</td>
+                                <td className="p-2.5 font-bold text-slate-900">
+                                  <span className={AstroEngine.PLANET_TEXT_COLORS[item.planet]}>
+                                    {item.planet}
+                                  </span>
+                                  <span className="text-[9px] text-slate-400 ml-1 font-normal">
+                                    in {RASHIS_META[currentRasiIdx].name.substring(0,3)}
+                                  </span>
+                                </td>
+                                <td className="p-2.5 text-slate-500 font-mono">{formatDms(item.degree)}</td>
+                                <td className="p-2.5">
+                                  <span className="inline-block px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-black tracking-wide text-[9px]">
+                                    {item.label}
+                                  </span>
+                                </td>
+                                <td className="p-2.5 text-slate-600 text-[11px]">{item.fullName}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {/* TAB 3: 12 ARUDHA PADAS TABLE */}
+                {activeTab === 'arudhas' && (
+                  <div>
+                    <div className="overflow-x-auto border border-slate-100 rounded-xl shadow-sm bg-white">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr className="bg-slate-800 text-white font-bold uppercase tracking-wider font-mono text-[9px]">
+                            <th className="p-2.5">House</th>
+                            <th className="p-2.5">Pada Code</th>
+                            <th className="p-2.5">Pada Name</th>
+                            <th className="p-2.5">Occupied Sign</th>
+                            <th className="p-2.5">From Lagna</th>
+                            <th className="p-2.5">Ruler</th>
+                            <th className="p-2.5">Life Domain / Maya</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
+                          {allArudhas.map((item) => (
+                            <tr key={item.house} className="hover:bg-slate-50 transition-colors">
+                              <td className="p-2.5 text-slate-400 font-bold">{item.house}H</td>
+                              <td className="p-2.5">
+                                <span className={`inline-block px-1.5 py-0.5 rounded font-black text-[9px] ${
+                                  item.house === 1 ? 'bg-amber-100 text-amber-800 border border-amber-300' :
+                                  item.house === 12 ? 'bg-rose-100 text-rose-800 border border-rose-300' :
+                                  item.house === 7 ? 'bg-teal-100 text-teal-800 border border-teal-300' :
+                                  'bg-slate-100 text-slate-700'
+                                }`}>
+                                  {item.code}
+                                </span>
+                              </td>
+                              <td className="p-2.5 font-bold text-slate-900">{item.name}</td>
+                              <td className="p-2.5 font-semibold text-amber-900">{item.signName}</td>
+                              <td className="p-2.5 text-slate-500">{item.houseFromLagna}th House</td>
+                              <td className="p-2.5 text-slate-700">{item.lord}</td>
+                              <td className="p-2.5 text-slate-500 text-[11px] leading-snug">{item.desc}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {/* TAB 4: JAIMINI RAJA YOGAS */}
+                {activeTab === 'yogas' && (
+                  <div className="space-y-3">
+                    {jaiminiYogas.length === 0 ? (
+                      <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl text-center text-slate-600 text-xs">
+                        No major classic Jaimini Raja Yogas detected between Karakas in this chart.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 gap-3">
+                        {jaiminiYogas.map((yoga, idx) => (
+                          <div key={idx} className="bg-white border border-amber-200/80 rounded-xl p-4 shadow-xs">
+                            <div className="flex items-center justify-between mb-2">
+                              <div className="flex items-center gap-2">
+                                <Crown size={16} className="text-amber-600" />
+                                <h4 className="font-extrabold text-slate-900 text-sm font-serif">{yoga.title}</h4>
+                              </div>
+                              <span className="text-[9px] px-2 py-0.5 rounded-full font-black uppercase tracking-wider bg-amber-100 text-amber-900">
+                                {yoga.badge}
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-600 leading-relaxed font-medium">
+                              {yoga.description}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* TAB 5: JAIMINI SUTRAS INSIGHTS */}
+                {activeTab === 'insights' && (
+                  <div className="space-y-4">
+                    <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+                      <div className="bg-slate-800 p-3">
+                        <h3 className="text-white font-bold uppercase tracking-wider text-sm flex items-center gap-2">
+                          <span>📜</span> Jaimini Sutras: Soul & Destiny Interpretation
+                        </h3>
+                      </div>
+                      <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-4 max-h-[460px] overflow-y-auto">
+                        {jaiminiInsights.map((insight, idx) => (
+                          <div key={idx} className={`p-4 rounded-lg border ${insight.bg} border-opacity-50 ${insight.color}`}>
+                            <h4 className="font-black text-sm mb-2">{insight.question}</h4>
+                            <p className="text-xs font-medium opacity-90 leading-relaxed">{insight.answer}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Jaimini Quick Reference Cards */}
+                    <div className="border-t border-amber-200/40 pt-4 space-y-3">
+                      <h4 className="font-extrabold text-[10px] uppercase tracking-wider text-amber-900 font-serif">
+                        📖 Jaimini Rashi Aspects Quick Reference
+                      </h4>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                        <div className="bg-white/80 border border-slate-200 p-2.5 rounded-lg text-[11px]">
+                          <strong className="text-amber-800">Chara (Cardinal) Aspects Fixed</strong>
+                          <p className="text-slate-500 mt-0.5 leading-snug">
+                            Aries, Cancer, Libra, and Capricorn aspect all Fixed signs except adjacent.
+                          </p>
+                        </div>
+                        <div className="bg-white/80 border border-slate-200 p-2.5 rounded-lg text-[11px]">
+                          <strong className="text-amber-800">Sthira (Fixed) Aspects Cardinal</strong>
+                          <p className="text-slate-500 mt-0.5 leading-snug">
+                            Taurus, Leo, Scorpio, and Aquarius aspect all Cardinal signs except adjacent.
+                          </p>
+                        </div>
+                        <div className="bg-white/80 border border-slate-200 p-2.5 rounded-lg text-[11px]">
+                          <strong className="text-amber-800">Dvisvabhava (Mutable) Aspects Mutable</strong>
+                          <p className="text-slate-500 mt-0.5 leading-snug">
+                            Gemini, Virgo, Sagittarius, and Pisces aspect all other Mutable signs.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </>
             )}
-
-            {/* Jaimini Quick Reference Cards */}
-            <div className="mt-6 border-t border-amber-200/40 pt-4 space-y-3">
-              <h4 className="font-extrabold text-[10px] uppercase tracking-wider text-amber-900 font-serif">
-                📖 Jaimini Rashi Aspects Quick Reference
-              </h4>
-              <div className="grid grid-cols-1 gap-2.5">
-                <div className="bg-white/80 border border-slate-200 p-2.5 rounded-lg text-[11px]">
-                  <strong className="text-amber-800">Chara (Cardinal) Aspects Fixed</strong>
-                  <p className="text-slate-500 mt-0.5 leading-snug">
-                    Aries, Cancer, Libra, and Capricorn aspect all Fixed signs except the one adjacent to them.
-                  </p>
-                </div>
-                <div className="bg-white/80 border border-slate-200 p-2.5 rounded-lg text-[11px]">
-                  <strong className="text-amber-800">Sthira (Fixed) Aspects Cardinal</strong>
-                  <p className="text-slate-500 mt-0.5 leading-snug">
-                    Taurus, Leo, Scorpio, and Aquarius aspect all Cardinal signs except the one adjacent to them.
-                  </p>
-                </div>
-                <div className="bg-white/80 border border-slate-200 p-2.5 rounded-lg text-[11px]">
-                  <strong className="text-amber-800">Dvisvabhava (Mutable) Aspects Mutable</strong>
-                  <p className="text-slate-500 mt-0.5 leading-snug">
-                    Gemini, Virgo, Sagittarius, and Pisces aspect all other Mutable signs (except itself).
-                  </p>
-                </div>
-              </div>
-            </div>
           </div>
         </main>
       </div>

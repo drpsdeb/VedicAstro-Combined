@@ -3,15 +3,16 @@
 // ============================================================================
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { BarChart2, ShieldAlert, Sparkles, Clock, Compass, Home, X, Loader2, Cpu, ArrowLeft } from 'lucide-react';
+import { BarChart2, ShieldAlert, Sparkles, Clock, Compass, Home, X, Loader2, Cpu, ArrowLeft, User, Edit3, Calendar as CalendarIcon, MapPin, Users } from 'lucide-react';
 import { 
   getD9RasiIndex, getD10RasiIndex, getD6RasiIndex, getD20RasiIndex, calculateShadbala, GRAHAS,
   OfflineEphemeris, AstroEngine, getPositionsForProfile, getTransitPositions
 } from '../utils/ephemerisEngine';
 import { LongevityEngine } from '../utils/LongevityEngine';
-import SearchableDropdown from './SearchableDropdown';
 import MuhurthaDialView from './MuhurthaDialView';
-import PreciseCalculationToggle from './PreciseCalculationToggle';
+import CalendarModule from './CalendarModule';
+import SearchableDropdown from './SearchableDropdown';
+import AiReadingToolbar from './AiReadingToolbar';
 
 const ASTRO_FAQS = [
   {
@@ -319,7 +320,19 @@ const BaseRings = ({ lagnaIndex, onSymbolClick }) => {
   );
 };
 
-const NorthIndianChart = ({ planets, lagnaIndex, chartTitle, onSymbolClick }) => {
+const NorthIndianChart = ({ planets, lagnaIndex, chartTitle, onSymbolClick, lagnaDegree }) => {
+  const hasLagnaDeg = typeof lagnaDegree === 'number' && !isNaN(lagnaDegree);
+  let lagnaDegFloor = 0, lagnaMinutes = 0, lagnaNakName = 'Unknown', lagnaPada = 1;
+  if (hasLagnaDeg) {
+      const safeDeg = (lagnaDegree % 360 + 360) % 360;
+      const rasiDegrees = safeDeg % 30;
+      lagnaDegFloor = Math.floor(rasiDegrees);
+      lagnaMinutes = Math.floor((rasiDegrees - lagnaDegFloor) * 60);
+      const nakExact = safeDeg / (40 / 3);
+      const nakIndex = Math.floor(nakExact) % 27;
+      lagnaNakName = AstroEngine.NAKSHATRAS[nakIndex] ? AstroEngine.NAKSHATRAS[nakIndex].split(',')[0] : 'Unknown';
+      lagnaPada = Math.floor((nakExact - nakIndex) * 4) + 1;
+  }
   const houses = [
     { h: 1, x: 50, y: 25 }, { h: 2, x: 25, y: 12.5 }, { h: 3, x: 12.5, y: 25 }, { h: 4, x: 25, y: 50 },
     { h: 5, x: 12.5, y: 75 }, { h: 6, x: 25, y: 87.5 }, { h: 7, x: 50, y: 75 }, { h: 8, x: 75, y: 87.5 },
@@ -327,7 +340,7 @@ const NorthIndianChart = ({ planets, lagnaIndex, chartTitle, onSymbolClick }) =>
   ];
 
   return (
-    <div className="w-[300px] h-[300px] xl:w-[350px] xl:h-[350px] border-2 border-amber-800 bg-white shadow-lg relative rounded-xl overflow-hidden shrink-0">
+    <div className="w-[300px] h-[300px] xl:w-[350px] xl:h-[350px] border-2 border-amber-800 bg-white shadow-lg relative rounded-xl overflow-visible shrink-0">
        <svg width="100%" height="100%" className="absolute inset-0 pointer-events-none stroke-amber-800/20" style={{ strokeWidth: 1.5 }}>
           <line x1="0" y1="0" x2="100%" y2="100%" /><line x1="100%" y1="0" x2="0" y2="100%" />
           <line x1="50%" y1="0" x2="100%" y2="50%" /><line x1="100%" y1="50%" x2="50%" y2="100%" />
@@ -366,19 +379,51 @@ const NorthIndianChart = ({ planets, lagnaIndex, chartTitle, onSymbolClick }) =>
                style={{ left: `${house.x}%`, top: `${house.y}%` }}
              >
                 <div className={`absolute top-0 text-[9px] font-bold ${house.h === 1 ? 'text-red-600' : 'text-amber-800/40'}`}>{rasiIndex + 1}</div>
-                {house.h === 1 && <div className="absolute -top-3.5 text-[8px] text-red-600 font-bold uppercase pointer-events-none">Asc</div>}
+                {house.h === 1 && (
+                   <div 
+                      onClick={(e) => e.stopPropagation()}
+                      className="absolute -top-3.5 text-[8px] text-red-600 font-bold uppercase cursor-pointer group relative z-30 animate-in fade-in"
+                   >
+                      Asc
+                      {hasLagnaDeg && (
+                         <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 hidden group-hover:block pointer-events-none z-[200] w-max bg-slate-900/95 text-white text-[9.5px] px-2.5 py-1.5 rounded-lg shadow-xl text-center leading-tight border border-slate-700/50 font-sans normal-case tracking-normal font-medium">
+                            <strong className="text-amber-300 block font-bold">Ascendant</strong>
+                            <span className="text-slate-200 block mt-0.5 font-medium">{lagnaDegFloor}°{lagnaMinutes.toString().padStart(2, '0')}' • {lagnaNakName} P{lagnaPada}</span>
+                         </div>
+                      )}
+                   </div>
+                )}
                 
                 <div className="absolute bottom-0 text-[7px] text-amber-800/30 font-bold uppercase select-none pointer-events-none">H{house.h}</div>
                 
                 <div className="flex flex-wrap content-center justify-center gap-1 pt-2 z-10">
-                    {planets.filter(p => p.rasiIndex === rasiIndex).map(p => (
-                        <button
-                          key={p.planet}
-                          type="button"
-                          onClick={e => { e.stopPropagation(); onSymbolClick?.(planetInfo(p, 'Natal', lagnaIndex)); }}
-                          className={`font-bold text-[11px] ${AstroEngine.PLANET_TEXT_COLORS[p.planet]} hover:scale-110 transition-transform`}
-                        >{AstroEngine.PLANET_SHORTS[p.planet]}</button>
-                    ))}
+                    {planets.filter(p => p.rasiIndex === rasiIndex).map(p => {
+                        const safeDeg = p.fullDegree !== undefined ? (p.fullDegree % 360 + 360) % 360 : 0;
+                        const rasiDegrees = safeDeg % 30;
+                        const degFloor = Math.floor(rasiDegrees);
+                        const minutes = Math.floor((rasiDegrees - degFloor) * 60);
+                        const nakExact = safeDeg / (40 / 3);
+                        const nakIndex = Math.floor(nakExact) % 27;
+                        const nakName = AstroEngine.NAKSHATRAS[nakIndex] ? AstroEngine.NAKSHATRAS[nakIndex].split(',')[0] : 'Unknown';
+                        const pada = Math.floor((nakExact - nakIndex) * 4) + 1;
+                        const retroStr = p.isRetro && p.planet !== 'Rahu' && p.planet !== 'Ketu' ? ' (℞)' : '';
+                        return (
+                            <button
+                              key={p.planet}
+                              type="button"
+                              onClick={e => { e.stopPropagation(); onSymbolClick?.(planetInfo(p, 'Natal', lagnaIndex)); }}
+                              className={`font-bold text-[11px] relative group ${AstroEngine.PLANET_TEXT_COLORS[p.planet]} hover:scale-110 transition-transform`}
+                            >
+                              {AstroEngine.PLANET_SHORTS[p.planet]}
+                              {p.fullDegree !== undefined && (
+                                 <div className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 hidden group-hover:block pointer-events-none z-[200] w-max bg-slate-900/95 text-white text-[9.5px] px-2.5 py-1.5 rounded-lg shadow-xl text-center leading-tight border border-slate-700/50 font-sans normal-case tracking-normal font-medium">
+                                    <strong className="text-amber-300 block font-bold">{p.planet}{retroStr}</strong>
+                                    <span className="text-slate-200 block mt-0.5 font-medium">{degFloor}°{minutes.toString().padStart(2, '0')}' • {nakName} P{pada}</span>
+                                 </div>
+                              )}
+                            </button>
+                        );
+                    })}
                 </div>
              </button>
           )
@@ -553,7 +598,7 @@ const WatchFace = ({ time, transits, natalPlanets, lagnaIndex, sunTimes, onSymbo
       </div>
 
       <BaseRings lagnaIndex={lagnaIndex} onSymbolClick={onSymbolClick} />
-      {renderPlanets(transits, 20.5, true)}
+{renderPlanets(transits, 20.5, true)}
       {renderPlanets(natalPlanets, 28.5, false)}
       <div className="absolute w-3 h-3 bg-slate-800 rounded-full z-40"></div>
       <div className="absolute w-1.5 bg-slate-800 rounded-full z-30 origin-bottom" style={{ height: '35%', bottom: '50%', left: 'calc(50% - 3px)', transform: `rotate(${timeDeg.h}deg)` }}></div>
@@ -563,23 +608,23 @@ const WatchFace = ({ time, transits, natalPlanets, lagnaIndex, sunTimes, onSymbo
   );
 };
 
-export default function AstroWatchView({ savedProfiles, onBack, currentProfileName, onSelectProfile, geminiKey, astroLevel = 'beginner', language = 'English' }) {
-  const sortedProfiles = useMemo(() => {
-    if (!savedProfiles) return [];
-    return [...savedProfiles]
-      .filter(p => p && p.name)
-      .sort((a, b) => {
-        const nameA = String(a.name).trim().toLowerCase();
-        const nameB = String(b.name).trim().toLowerCase();
-        return nameA.localeCompare(nameB);
-      });
-  }, [savedProfiles]);
-
-  const [selectedProfile, setSelectedProfile] = useState(currentProfileName || sortedProfiles[0]?.name || '');
-  const [searchQuery, setSearchQuery] = useState('');
-
+export default function AstroWatchView({
+  profile,
+  savedProfiles = [],
+  currentProfileName,
+  onSelectProfile,
+  onOpenQuickEdit,
+  onOpenProfileManager,
+  onBack,
+  geminiKey,
+  astroLevel = 'beginner',
+  language = 'English',
+  watchViewMode,
+  onChangeWatchViewMode
+}) {
   const [preciseToggle, setPreciseToggle] = useState(() => localStorage.getItem('use_precise_api') === 'true');
   const [calcTrigger, setCalcTrigger] = useState(0);
+  const [locMode, setLocMode] = useState('current'); // 'current', 'birth', 'astrologer'
   useEffect(() => {
     const handleToggle = () => {
       setPreciseToggle(localStorage.getItem('use_precise_api') === 'true');
@@ -596,104 +641,22 @@ export default function AstroWatchView({ savedProfiles, onBack, currentProfileNa
     };
   }, []);
 
-  const filteredProfiles = useMemo(() => {
-    if (!searchQuery) return sortedProfiles;
-    return sortedProfiles.filter(p => 
-      p.name?.toLowerCase().includes(searchQuery.toLowerCase())
-    );
-  }, [sortedProfiles, searchQuery]);
-
-  const [expandedFolders, setExpandedFolders] = useState({
-    Family: true,
-    Friend: true,
-    Patient: true,
-    Facebook: true,
-    Client: true,
-    Other: true
-  });
-
-  const toggleFolder = (key) => {
-    setExpandedFolders(prev => ({ ...prev, [key]: !prev[key] }));
+  const [viewModeState, setViewModeState] = useState('calendar'); 
+  const viewMode = watchViewMode || viewModeState;
+  const setViewMode = (val) => {
+    setViewModeState(val);
+    if (onChangeWatchViewMode) {
+      onChangeWatchViewMode(val);
+    }
   };
 
-  const groupedCategories = useMemo(() => {
-    const matchedSet = new Set(filteredProfiles.map(o => o.id));
-    const categoriesList = ["Family", "Friend", "Patient", "Facebook", "Client", "Other"];
-    
-    const catMap = {};
-    categoriesList.forEach(c => { catMap[c] = []; });
-    
-    sortedProfiles.forEach(opt => {
-      const cat = opt.category || "Family";
-      if (!catMap[cat]) {
-        catMap[cat] = [];
-      }
-      catMap[cat].push(opt);
-    });
-
-    const result = [];
-
-    categoriesList.forEach(catName => {
-      const items = catMap[catName];
-      if (!items || items.length === 0) return;
-
-      const headsInCat = items.filter(opt => !opt.familyHeadId || opt.familyHeadId === opt.id);
-      const membersInCat = items.filter(opt => opt.familyHeadId && opt.familyHeadId !== opt.id);
-      
-      const referencedHeadIds = new Set(membersInCat.map(m => m.familyHeadId));
-      const allHeadsMap = new Map();
-      headsInCat.forEach(h => allHeadsMap.set(h.id, h));
-      
-      referencedHeadIds.forEach(headId => {
-        if (!allHeadsMap.has(headId)) {
-          const globalHead = sortedProfiles.find(o => o.id === headId);
-          if (globalHead) {
-            allHeadsMap.set(headId, globalHead);
-          }
-        }
-      });
-      
-      const groups = [];
-      const groupedItemIds = new Set();
-      
-      allHeadsMap.forEach((head, headId) => {
-        const groupMembers = membersInCat.filter(m => m.familyHeadId === headId);
-        if (groupMembers.length > 0) {
-          const headMatches = items.some(opt => opt.id === headId) && matchedSet.has(headId);
-          const matchedMembers = groupMembers.filter(m => matchedSet.has(m.id));
-          
-          if (headMatches || matchedMembers.length > 0) {
-            groups.push({
-              head,
-              showHead: headMatches,
-              members: matchedMembers
-            });
-            if (headMatches) groupedItemIds.add(headId);
-            matchedMembers.forEach(m => groupedItemIds.add(m.id));
-          }
-        }
-      });
-      
-      const standaloneItems = items.filter(opt => matchedSet.has(opt.id) && !groupedItemIds.has(opt.id));
-
-      if (groups.length > 0 || standaloneItems.length > 0) {
-        result.push({
-          categoryName: catName,
-          groups,
-          standaloneItems
-        });
-      }
-    });
-
-    return result;
-  }, [sortedProfiles, filteredProfiles]);
-
-
-  const [viewMode, setViewMode] = useState('chart'); 
-  const [panelTab, setPanelTab] = useState('interpret'); // 'interpret', 'longevity', 'spirituality'
-  const [subChart, setSubChart] = useState('d9');
-  const [panchangView, setPanchangView] = useState('transit');
-  const [isManualMode, setIsManualMode] = useState(false);
+  const generateWatchProfileId = (p) => {
+    if (!p) return '';
+    if (p.id) return p.id;
+    const name = String(p.name || '').trim().toLowerCase();
+    const dob = String(p.dob || '').trim();
+    return `${name}_${dob}`.replace(/[^a-z0-9_-]/g, '_');
+  };
   const [popupInfo, setPopupInfo] = useState(null);
   const [dragPosition, setDragPosition] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
@@ -732,198 +695,49 @@ export default function AstroWatchView({ savedProfiles, onBack, currentProfileNa
   useEffect(() => {
     setDragPosition({ x: 0, y: 0 });
   }, [popupInfo]);
-  const [chatMessages, setChatMessages] = useState([
-    { role: 'assistant', text: 'AstroWatch AI is ready. Click any planet, house, nakshatra or Shadbala score, then ask a specific question to dig into the profile.' }
-  ]);
-  const [chatInput, setChatInput] = useState('');
-  const [selectedContext, setSelectedContext] = useState(null);
+
   const [time, setTime] = useState(new Date());
-  const [faqOpen, setFaqOpen] = useState(false);
-  const [expandedFaqCat, setExpandedFaqCat] = useState(null);
-  const [chatLoading, setChatLoading] = useState(false);
-  const [longevityAiResult, setLongevityAiResult] = useState(null);
-  const [longevityAiLoading, setLongevityAiLoading] = useState(false);
-  const [spiritualityAiResult, setSpiritualityAiResult] = useState(null);
-  const [spiritualityAiLoading, setSpiritualityAiLoading] = useState(false);
-  const chatEndRef = useRef(null);
+  const [isRealtime, setIsRealtime] = useState(true);
+  const [timeMode, setTimeMode] = useState('realtime'); // 'realtime', 'custom', 'natal'
+  const [localTimeStr, setLocalTimeStr] = useState('');
 
-  useEffect(() => {
-    setLongevityAiResult(null);
-    setLongevityAiLoading(false);
-    setSpiritualityAiResult(null);
-    setSpiritualityAiLoading(false);
-  }, [selectedProfile]);
-
-  useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [chatMessages, chatLoading]);
-
-  const addChatMessage = (message) => setChatMessages(prev => [...prev, message]);
-
-  const generateAiAnswer = (context, question) => {
-    const c = context || {};
-    const promptData = c.promptData || {};
-    const baseTitle = c.title || 'Selected astrological factor';
-    const baseSubtitle = c.subtitle ? ` ${c.subtitle}` : '';
-    const baseText = c.text ? `${c.text}` : 'This item is part of the current birth and transit map.';
-    const userQuestion = question ? ` You asked: "${question}"` : '';
-    const type = promptData.type || 'general';
-
-    const makePlanetAnswer = () => {
-      const retro = promptData.isRetro ? ' It is retrograde, which adds an internalized and deliberate quality.' : '';
-      const degree = promptData.fullDegree != null && !Number.isNaN(Number(promptData.fullDegree)) ? ` It is currently at ${Number(promptData.fullDegree).toFixed(1)}° in ${promptData.rashi}.` : '';
-      return `This is the ${promptData.chart} planet ${promptData.planet} in ${promptData.rashi} of House ${promptData.house}.${retro}${degree} ${baseText}${userQuestion}`;
-    };
-
-    const makeHouseAnswer = () => {
-      const targetPlanets = promptData.chartPlanets || [];
-      const activeLagnaIndex = isNaN(promptData.lagnaIndex) ? (isNaN(lagnaIndex) ? 0 : lagnaIndex) : promptData.lagnaIndex;
-      const housePlanets = targetPlanets.filter(p => p && (((p.rasiIndex - activeLagnaIndex + 12) % 12) + 1) === promptData.house).map(p => p.planet);
-      const pStr = housePlanets.length > 0 ? `It is occupied by ${housePlanets.join(', ')}.` : 'It is currently unoccupied.';
-      return `The ${promptData.house} House (${promptData.chartLabel || 'Natal'}) falls in the sign of ${promptData.rashi}. ${pStr} ${baseText}${userQuestion}`;
-    };
-
-    const makeRashiAnswer = () => {
-      return `The sign ${promptData.rashi} is entered on House ${promptData.house}. ${baseText}${userQuestion}`;
-    };
-
-    const makeNakshatraAnswer = () => {
-      return `The Nakshatra ${promptData.entity} vibrates with its own lunar energy and emotional tone. ${baseText}${userQuestion}`;
-    };
-
-    const makeShadbalaAnswer = () => {
-      const score = promptData.score;
-      const level = score > 120 ? 'strong' : score < 80 ? 'weak' : 'balanced';
-      return `The Shadbala score is ${score}%, which is ${level} strength. ${baseText}${userQuestion}`;
-    };
-
-    let answer;
-    switch (type) {
-      case 'planet': answer = makePlanetAnswer(); break;
-      case 'house': answer = makeHouseAnswer(); break;
-      case 'rashi': answer = makeRashiAnswer(); break;
-      case 'nakshatra': answer = makeNakshatraAnswer(); break;
-      case 'shadbala': answer = makeShadbalaAnswer(); break;
-      default: answer = `This AstroWatch element is ${baseTitle}.${baseSubtitle} ${baseText}${userQuestion}`;
+  const getNatalDateObj = useMemo(() => {
+    if (!profile || !profile.dob) return null;
+    const parts = String(profile.dob).split('-');
+    let y = 2000, m = 1, d = 1;
+    if (parts.length === 3) {
+      if (parts[0].length === 4) {
+        [y, m, d] = parts.map(Number);
+      } else {
+        [d, m, y] = parts.map(Number);
+      }
     }
+    const timeStr = profile.time || profile.tob || '12:00';
+    const [hr, min] = String(timeStr).split(':').map(Number);
+    if (![y, m, d, hr, min].every(Number.isFinite)) return null;
+    return new Date(y, m - 1, d, hr, min, 0);
+  }, [profile]);
 
-    return answer;
-  };
+  useEffect(() => {
+    if (time) {
+      const formatted = new Date(time.getTime() - time.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+      setLocalTimeStr(formatted);
+    }
+  }, [time]);
 
   const handleWatchClick = (clickData) => {
     setPopupInfo(clickData);
-    setSelectedContext(clickData);
-    const userText = `Review ${clickData.title}.`;
-    const aiText = generateAiAnswer(clickData, 'Give me a contextual interpretation based on this active profile.');
-    setChatMessages(prev => [...prev, { role: 'user', text: userText }, { role: 'assistant', text: aiText }]);
   };
-
-  const handleChatSubmit = async (event) => {
-    if (event) event.preventDefault();
-    const question = chatInput.trim();
-    if (!question) return;
-
-    setChatMessages(prev => [...prev, { role: 'user', text: question }]);
-    setChatInput('');
-    setChatLoading(true);
-
-    if (geminiKey && geminiKey.trim().length >= 10) {
-      const lagnaName = safeStr(AstroEngine.SIDEREAL_RASIS[isNaN(lagnaIndex) ? 0 : lagnaIndex], ' ');
-      const natalStr = natalPlanets.map(p => `${p.planet}${p.isRetro ? '(R)' : ''} in ${safeStr(AstroEngine.SIDEREAL_RASIS[p.rasiIndex], ' ')}`).join(', ');
-      const transitStr = transits.map(p => `${p.planet}${p.isRetro ? '(R)' : ''} in ${safeStr(AstroEngine.SIDEREAL_RASIS[p.rasiIndex], '')}`).join(', ');
-
-      let contextStr = "";
-      if (selectedContext) {
-        contextStr = `Active Selected Context: Title: ${selectedContext.title}. Subtitle: ${selectedContext.subtitle || ''}. Details/Lore: ${selectedContext.text || ''}.`;
-      }
-
-      let savContext = "";
-      if (ashtakavargaData && ashtakavargaData.sav) {
-        savContext = ` SAV Scores (Houses 1-12 starting from Ascendant): ${ashtakavargaData.sav.join(', ')}.`;
-      }
-
-      const prompt = `Client Name: ${profile?.name || 'User'}. Ascendant: ${lagnaName}. Natal: ${natalStr}. Transit: ${transitStr}.${savContext} ${contextStr} Question: ${question}. Act as AstroWatch AI, an advanced real-time Vedic astrology assistant. Keep the response to 3-4 concise, highly insightful sentences answering the user's question directly.`;
-
-      try {
-        const response = await AstroEngine.callGemini(prompt, geminiKey, astroLevel, language);
-        const answer = response.error ? `Error consulting stars: ${response.error}` : (response.text || 'No response from AI.');
-        setChatMessages(prev => [...prev, { role: 'assistant', text: answer }]);
-      } catch (err) {
-        setChatMessages(prev => [...prev, { role: 'assistant', text: `Failed to connect: ${err.message}` }]);
-      } finally {
-        setChatLoading(false);
-      }
-    } else {
-      setTimeout(() => {
-        const aiText = generateAiAnswer(selectedContext, question);
-        const notice = `\n\n⚠️ Note: To get live Gemini AI answers, please configure your Gemini API Key in the settings on the main page. Currently displaying simulated interpretation.`;
-        setChatMessages(prev => [...prev, { role: 'assistant', text: aiText + notice }]);
-        setChatLoading(false);
-      }, 600);
-    }
-  };
-  
-  const handleSymbolClick = async (clickData) => {
-    const { title, subtitle, text, promptData } = clickData;
-    
-    setPopupInfo({ title, subtitle, text, isLoadingAI: !!promptData, aiText: null });
-
-    if (promptData) {
-      const userName = profile?.name || 'This person';
-      const rawLagnaName = AstroEngine.SIDEREAL_RASIS[isNaN(lagnaIndex) ? 0 : lagnaIndex] || 'Aries';
-      const lagnaName = rawLagnaName.split(' ')[0];
-      const moonDegree = coreAstro ? coreAstro.moonDegree : 0;
-      const dasaResult = AstroEngine.getDasaData(profile, time, moonDegree);
-      const currentDasa = dasaResult?.current || {};
-      const dasaContext = currentDasa.mahadasha ? `They are currently in a ${currentDasa.mahadasha} Mahadasha and ${currentDasa.antardasha} Antardasha.` : '';
-      
-      // Compute context
-      let parts = [];
-      if (profile.maritalStatus && profile.maritalStatus !== 'Unknown') parts.push(`Marital Status: ${profile.maritalStatus}`);
-      if (profile.careerStatus && profile.careerStatus !== 'Unknown') parts.push(`Career Phase: ${profile.careerStatus}`);
-      if (profile.lifeContext) parts.push(`User Notes: ${profile.lifeContext}`);
-      let baseCtx = parts.length > 0 ? `\n\nCRITICAL CONTEXT: The user's actual life situation is: [${parts.join(' | ')}]. You MUST tailor your prediction to fit this reality perfectly.` : '';
-      
-      const fn = AstroEngine.FUNCTIONAL_ROLES[lagnaIndex];
-      const fnRoleStr = fn ? `\n\nFUNCTIONAL NATURE (For ${lagnaName} Ascendant): Benefics are ${fn.ben.join(', ')}. Malefics are ${fn.mal.join(', ')}. MARAKA is ${fn.mar.join(' and ')}. BADHAKA is ${fn.bad.join(', ')}. Factor this heavily into the prediction.` : '';
-      const personalCtx = baseCtx + fnRoleStr;
-
-      let prompt = '';
-      if (promptData.type === 'spiritual_yoga') {
-         prompt = `Analyze the Classical Vedic Spiritual Yoga called ${title} for ${userName}. Description: "${text}". Involved: ${Array.isArray(promptData.involved) ? promptData.involved.join(', ') : 'Unknown'}.
-Since many spiritual yogas are seen in non-spiritual persons (due to D9/D20 alignments, planet strengths, or physical realities), and vice versa, provide a highly nuanced, non-general explanation. Focus on:
-1. How this yoga manifests internally (subconscious character, psychology) vs. externally (outward spirituality, lifestyle).
-2. What chart factors (like Vimshamsha D20/Navamsha D9 alignments, ascendant lord strength, or planetary dignities) would either activate this yoga for actual spiritual renunciation/practice, or redirect it into worldly, intellectual, or professional pursuits instead.
-Keep it to 3-4 sentences of deeply insightful, personalized Vedic astrology advice. Keep it warm and encouraging.${personalCtx}`;
-      } else if (promptData.type === 'longevity_item') {
-         prompt = `Analyze the Longevity/Maraka factor "${promptData.itemType}" for ${userName}. Detail: "${title}" (${text}). Involved: ${Array.isArray(promptData.value) ? promptData.value.join(', ') : promptData.value}.
-Act as a warm, highly sensitive, and encouraging Vedic Astrologer. Write a 3-4 sentence personalized wellness and vitality advice explaining how this factor influences their vitality.
-Strictly focus on wellness, mitigation, and positive Upayas (Vedic remedies like mantras, charity, or lifestyle adjustments) to strengthen the chart. 
-Do NOT make fatalistic predictions, and do NOT predict the exact timing or cause of death. Make it professional and deeply comforting.${personalCtx}`;
-      }
-
-      if (prompt) {
-         const aiResponse = await AstroEngine.callGemini(prompt, geminiKey, astroLevel, language);
-         setPopupInfo(prev => prev ? ({ ...prev, aiText: aiResponse.text || aiResponse.error, isLoadingAI: false, error: aiResponse.error ? aiResponse.error : null }) : null);
-      }
-    } else {
-      setPopupInfo(prev => prev ? ({ ...prev, isLoadingAI: false }) : null);
-    }
-  };
-
-  const profile = useMemo(() => {
-    return savedProfiles.find(p => p.name === selectedProfile) || savedProfiles[0];
-  }, [selectedProfile, savedProfiles]);
 
   const coreAstro = useMemo(() => {
     return getPositionsForProfile(profile);
   }, [profile, preciseToggle, calcTrigger]);
 
   useEffect(() => {
-    if (isManualMode) return;
+    if (!isRealtime) return;
     const timer = setInterval(() => setTime(new Date()), 1000);
     return () => clearInterval(timer);
-  }, [isManualMode]);
+  }, [isRealtime]);
 
   const natalPlanets = useMemo(() => {
     if (!coreAstro) return [];
@@ -934,672 +748,415 @@ Do NOT make fatalistic predictions, and do NOT predict the exact timing or cause
   const lagnaDegree = coreAstro ? coreAstro.lagnaDegree : 0;
   const functionalNature = AstroEngine.FUNCTIONAL_ROLES[lagnaIndex] || AstroEngine.FUNCTIONAL_ROLES[0];
 
+  const resolvedLoc = useMemo(() => {
+    if (!profile) {
+      return { lat: 17.3850, lon: 78.4867, tzone: 5.5, city: 'Hyderabad' };
+    }
+    if (locMode === 'astrologer') {
+      return { lat: 17.3850, lon: 78.4867, tzone: 5.5, city: 'Hyderabad (Astrologer)' };
+    }
+    if (locMode === 'birth') {
+      return {
+        lat: numOr(profile.lat, 17.3850),
+        lon: numOr(profile.lon, 78.4867),
+        tzone: numOr(profile.tzone, 5.5),
+        city: profile.city || 'Birth Location'
+      };
+    }
+    // Default: 'current' (Current location of the profile chosen)
+    const sameAsBirth = profile.sameAsBirth !== false;
+    return {
+      lat: sameAsBirth ? numOr(profile.lat, 17.3850) : numOr(profile.currentLat, numOr(profile.lat, 17.3850)),
+      lon: sameAsBirth ? numOr(profile.lon, 78.4867) : numOr(profile.currentLon, numOr(profile.lon, 78.4867)),
+      tzone: sameAsBirth ? numOr(profile.tzone, 5.5) : numOr(profile.currentTzone, numOr(profile.tzone, 5.5)),
+      city: sameAsBirth ? (profile.city || 'Birth Location') : (profile.currentCity || profile.city || 'Current Location')
+    };
+  }, [profile, locMode]);
+
+  const activeProfileForDials = useMemo(() => {
+    if (!profile) return null;
+    return {
+      ...profile,
+      lat: resolvedLoc.lat,
+      lon: resolvedLoc.lon,
+      tzone: resolvedLoc.tzone,
+      city: resolvedLoc.city
+    };
+  }, [profile, resolvedLoc]);
+
   const transits = useMemo(() => {
     if (!profile) return [];
-    const lat = profile.sameAsBirth !== false ? numOr(profile.lat, 17.3850) : numOr(profile.currentLat, numOr(profile.lat, 17.3850));
-    const lon = profile.sameAsBirth !== false ? numOr(profile.lon, 78.4867) : numOr(profile.currentLon, numOr(profile.lon, 78.4867));
-    const tz = Number(profile.tzone ?? profile.tz ?? 5.5);
-    const tp = getTransitPositions(time, lat, lon, tz);
+    const tp = getTransitPositions(time, resolvedLoc.lat, resolvedLoc.lon, resolvedLoc.tzone);
     return tp ? tp.planets : [];
-  }, [profile, time, preciseToggle, calcTrigger]);
-
-  const shadbalaScores = useMemo(() => {
-    if (!coreAstro || !profile) return null;
-    const tz = Number(profile.tzone ?? profile.tz ?? 5.5);
-    const lat = Number(profile.lat ?? 17.3850);
-    const lon = Number(profile.lon ?? 78.4867);
-    const [y, m, d] = String(profile.dob).split('-').map(Number);
-    const [hr, min] = String(profile.time || '12:00').split(':').map(Number);
-    if (![y, m, d, hr, min, tz, lat, lon].every(Number.isFinite)) return null;
-    const bDate = new Date(Date.UTC(y, m - 1, d, hr, min) - (tz * 3600000));
-    const sTimesNatal = OfflineEphemeris.getSunTimes(bDate, lat, lon, tz);
-    return calculateShadbala(coreAstro.planets, coreAstro.lagnaDegree, bDate, sTimesNatal);
-  }, [coreAstro, profile]);
-
-  const d9Planets = useMemo(() => natalPlanets.map(p => ({ ...p, rasiIndex: getD9RasiIndex(p.fullDegree) })), [natalPlanets]);
-  const d10Planets = useMemo(() => natalPlanets.map(p => ({ ...p, rasiIndex: getD10RasiIndex(p.fullDegree) })), [natalPlanets]);
-  const d6Planets = useMemo(() => natalPlanets.map(p => ({ ...p, rasiIndex: getD6RasiIndex(p.fullDegree) })), [natalPlanets]);
-  const d20Planets = useMemo(() => natalPlanets.map(p => ({ ...p, rasiIndex: getD20RasiIndex(p.fullDegree) })), [natalPlanets]);
-
-  const yogas = useMemo(() => {
-    if (!natalPlanets || natalPlanets.length === 0) return [];
-    
-    let isDay = true;
-    if (profile) {
-      const tz = Number(profile.tzone ?? profile.tz ?? 5.5);
-      const lat = Number(profile.lat ?? 17.3850);
-      const lon = Number(profile.lon ?? 78.4867);
-      const [y, m, d] = String(profile.dob).split('-').map(Number);
-      const [hr, min] = String(profile.time || '12:00').split(':').map(Number);
-      if ([y, m, d, hr, min, tz, lat, lon].every(Number.isFinite)) {
-        const bDate = new Date(Date.UTC(y, m - 1, d, hr, min) - (tz * 3600000));
-        const sTimesNatal = OfflineEphemeris.getSunTimes(bDate, lat, lon, tz);
-        if (sTimesNatal) {
-          const localDate = new Date(bDate.getTime() + tz * 3600000);
-          const currentMins = localDate.getUTCHours() * 60 + localDate.getUTCMinutes();
-          isDay = currentMins >= (sTimesNatal.sunriseFrac * 60) && currentMins <= (sTimesNatal.sunsetFrac * 60);
-        }
-      }
-    }
-
-    const navamsaLagnaIndex = getD9RasiIndex(lagnaDegree);
-    const navamsaPlacements = {};
-    d9Planets.forEach(p => {
-      if (p) {
-        navamsaPlacements[p.planet || p.name] = p.rasiIndex;
-      }
-    });
-
-    return AstroEngine.calculateYogas(natalPlanets, lagnaIndex, lagnaDegree, {
-      gender: profile?.gender || 'Male',
-      isDay,
-      navamsaLagnaIndex,
-      navamsaPlacements
-    });
-  }, [natalPlanets, lagnaIndex, lagnaDegree, profile, d9Planets]);
-
-  const spiritualYogas = useMemo(() => {
-    if (!natalPlanets || natalPlanets.length === 0) return [];
-    return AstroEngine.calculateSpiritualYogas(natalPlanets, lagnaIndex, lagnaDegree);
-  }, [natalPlanets, lagnaIndex, lagnaDegree]);
-
-  const longevityResult = useMemo(() => {
-    if (!natalPlanets || natalPlanets.length === 0) return null;
-    const functionalRoles = AstroEngine.FUNCTIONAL_ROLES[lagnaIndex] || AstroEngine.FUNCTIONAL_ROLES[0];
-    const chartObj = LongevityEngine.constructChart(natalPlanets, lagnaIndex);
-    return LongevityEngine.evaluateLongevity(chartObj, functionalRoles);
-  }, [natalPlanets, lagnaIndex]);
-
-  const handleAskAiLongevity = async () => {
-    if (!longevityResult) return;
-    setLongevityAiLoading(true);
-    setLongevityAiResult(null);
-
-    const lagnaName = safeStr(AstroEngine.SIDEREAL_RASIS[isNaN(lagnaIndex) ? 0 : lagnaIndex], ' ');
-    const primaryMarakas = longevityResult.marakas.primary.join(', ') || 'None';
-    const secondaryMarakas = longevityResult.marakas.secondary.join(', ') || 'None';
-    const tertiaryMarakas = longevityResult.marakas.tertiary.join(', ') || 'None';
-    const badhakas = longevityResult.marakas.badhakas.join(', ') || 'None';
-    const ayurYogas = longevityResult.ayurYogas.join(' | ') || 'None';
-    const arishtaYogas = longevityResult.arishtaYogas.join(' | ') || 'None';
-
-    const prompt = `Client Name: ${profile?.name || 'User'}. Ascendant: ${lagnaName}. 
-Based on these Parashar Hora Shastra Longevity calculations:
-- Primary Marakas: ${primaryMarakas}
-- Badhakas: ${badhakas}
-- Secondary Marakas (Lords of 3rd and 8th): ${secondaryMarakas}
-- Tertiary Marakas (Lord of 6th, Saturn in 2nd/7th): ${tertiaryMarakas}
-- Ayur Yogas (Vitality/Protection): ${ayurYogas}
-- Arishta Yogas (Health Challenges): ${arishtaYogas}
-
-Act as an expert, warm, and highly sensitive Vedic Astrologer. Write a 3-4 sentence personalized wellness, vitality, and health guidance reading. Keep it encouraging, focus on wellness and mitigation/Upayas (Vedic remedies like charity or mantras), and strictly avoid fatalistic predictions or predictions of exact timing of death. Make it professional and deeply insightful.`;
-
-    const response = await AstroEngine.callGemini(prompt, geminiKey, astroLevel, language);
-    setLongevityAiResult(response.error ? { type: 'error', text: response.error } : { type: 'success', text: response.text });
-    setLongevityAiLoading(false);
-  };
-
-  const handleAskAiSpirituality = async () => {
-    if (!spiritualYogas || spiritualYogas.length === 0) return;
-    setSpiritualityAiLoading(true);
-    setSpiritualityAiResult(null);
-
-    const lagnaName = safeStr(AstroEngine.SIDEREAL_RASIS[isNaN(lagnaIndex) ? 0 : lagnaIndex], ' ');
-    const yogasStr = spiritualYogas.map(y => `${y.name}: ${y.desc}`).join(' | ') || 'None';
-
-    const moonDegree = coreAstro ? coreAstro.moonDegree : 0;
-    const dasaResult = AstroEngine.getDasaData(profile, time, moonDegree);
-    const currentDasa = dasaResult?.current || {};
-    const dasaContext = currentDasa.mahadasha ? `Current Dasha: ${currentDasa.mahadasha} MD, ${currentDasa.antardasha} AD.` : '';
-
-    let parts = [];
-    if (profile.maritalStatus && profile.maritalStatus !== 'Unknown') parts.push(`Marital Status: ${profile.maritalStatus}`);
-    if (profile.careerStatus && profile.careerStatus !== 'Unknown') parts.push(`Career Phase: ${profile.careerStatus}`);
-    if (profile.lifeContext) parts.push(`User Notes: ${profile.lifeContext}`);
-    let baseCtx = parts.length > 0 ? `\n\nCRITICAL CONTEXT: The user's actual life situation is: [${parts.join(' | ')}]. You MUST tailor your prediction to fit this reality perfectly.` : '';
-    
-    const fn = AstroEngine.FUNCTIONAL_ROLES[lagnaIndex];
-    const fnRoleStr = fn ? `\n\nFUNCTIONAL NATURE (For ${lagnaName} Ascendant): Benefics are ${fn.ben.join(', ')}. Malefics are ${fn.mal.join(', ')}. MARAKA is ${fn.mar.join(' and ')}. BADHAKA is ${fn.bad.join(', ')}. Factor this heavily into the prediction.` : '';
-    const personalCtx = baseCtx + fnRoleStr;
-
-    const prompt = `Client Name: ${profile?.name || 'User'}. Ascendant: ${lagnaName}. ${dasaContext}
-Based on these detected Spiritual Yogas (Sanyasa, Moksha, Tapasvi, or general inclinations):
-- Spiritual Yogas: ${yogasStr}
-
-Act as an expert, warm, and highly realized Vedic Astrologer/Guru. Write a 3-4 sentence personalized spiritual path guidance reading. Keep it encouraging, focus on the soul's evolution, inner peace, and suitable paths of yoga/meditation (Karma, Bhakti, Gyan, or Raja yoga) based on their chart. Make it professional and deeply insightful. ${personalCtx}`;
-
-    const response = await AstroEngine.callGemini(prompt, geminiKey, astroLevel, language);
-    setSpiritualityAiResult(response.error ? { type: 'error', text: response.error } : { type: 'success', text: response.text });
-    setSpiritualityAiLoading(false);
-  };
+  }, [resolvedLoc, time, preciseToggle, calcTrigger]);
 
   const sunTimes = useMemo(() => {
-    const lat = profile?.sameAsBirth !== false ? numOr(profile?.lat, 17.3850) : numOr(profile?.currentLat, numOr(profile?.lat, 17.3850));
-    const lon = profile?.sameAsBirth !== false ? numOr(profile?.lon, 78.4867) : numOr(profile?.currentLon, numOr(profile?.lon, 78.4867));
-    const tzone = profile?.sameAsBirth !== false ? numOr(profile?.tzone, 5.5) : numOr(profile?.currentTzone, numOr(profile?.tzone, 5.5));
-    return AstroEngine.getSunTimes(time, lat, lon, tzone);
-  }, [profile, time]);
-  const currentPanchang = AstroEngine.getPanchang(transits.find(p => p.planet === 'Sun')?.fullDegree || 60, transits.find(p => p.planet === 'Moon')?.fullDegree || 150, time);
-  const natalPanchang = coreAstro ? AstroEngine.getPanchang(coreAstro.planets.find(p=>p.planet==='Sun')?.fullDegree || 0, coreAstro.planets.find(p=>p.planet==='Moon')?.fullDegree || 0, makeProfileDate(profile?.dob, '12:00')) : currentPanchang;
+    return AstroEngine.getSunTimes(time, resolvedLoc.lat, resolvedLoc.lon, resolvedLoc.tzone);
+  }, [resolvedLoc, time]);
+
+  const dasaResult = useMemo(() => {
+    if (!profile) return null;
+    const moonDegree = coreAstro ? coreAstro.moonDegree : 0;
+    return AstroEngine.getDasaData(profile, time, moonDegree);
+  }, [profile, time, coreAstro]);
+
+  const currentDasa = useMemo(() => dasaResult?.current || {}, [dasaResult]);
+  const upcomingDasas = useMemo(() => dasaResult?.upcoming || [], [dasaResult]);
 
   return (
     <div className="min-h-screen bg-[#ececd6] text-slate-800 font-sans antialiased flex flex-col">
-      <div className="h-12 bg-white/80 border-b border-slate-200 shadow-sm flex items-center justify-between px-4 shrink-0">
-        <div className="flex items-center gap-3">
-          {onBack && (
-            <button onClick={onBack} className="p-1.5 hover:bg-slate-100 rounded text-slate-650 transition-colors" title="Back to Dashboard">
-              <ArrowLeft size={16} />
-            </button>
-          )}
-          <div className="font-serif text-sm font-bold text-amber-900 hidden sm:block">AstroWatch Analytical Studio</div>
-        </div>
-        <div>
-          <PreciseCalculationToggle />
-        </div>
-        <div className="text-right text-[10px] sm:text-xs truncate max-w-[260px] text-emerald-900 font-bold font-serif">
-          {profile ? `${profile.dob} ${profile.time || ''} | Birth: ${profile.city || profile.place || ''}` : 'No Active Profile'}
-        </div>
-      </div>
 
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-4 p-4">
-        <aside className="w-full lg:w-[250px] shrink-0 bg-white/85 border border-slate-200 rounded-lg shadow-sm p-3 flex flex-col gap-2 max-h-[220px] lg:max-h-[calc(100vh-80px)]">
-          <div className="relative flex items-center">
-            <input
-              type="text"
-              placeholder="🔍 Search profiles..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full px-2 py-1 text-xs bg-white border border-slate-300 rounded focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none transition-all text-slate-800"
-              onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
-            />
-            {searchQuery && (
+      <div className="flex-grow min-h-0 flex flex-col lg:flex-row gap-4 p-4">
+        <main className="flex-1 min-w-0 flex flex-col items-center justify-start relative overflow-hidden">
+          <div className="mb-4 flex flex-col items-center gap-2.5 shrink-0 w-full max-w-5xl px-2">
+            <div className="flex bg-slate-800 rounded-full p-1 text-[11px] font-black shadow-lg flex-wrap justify-center gap-1">
               <button 
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute right-2 text-slate-400 hover:text-slate-600 focus:outline-none"
+                onClick={() => setViewMode('chart')} 
+                className={`px-4 py-1.5 rounded-full transition-all duration-200 uppercase tracking-wider ${viewMode === 'chart' ? 'bg-amber-600 text-white shadow' : 'text-slate-300 hover:text-white'}`}
               >
-                <X size={12} />
+                Transit Watch
               </button>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
-            <Sparkles size={14} className="text-blue-500 shrink-0" />
-            <SearchableDropdown
-              options={sortedProfiles}
-              value={sortedProfiles.find(p => p.name === selectedProfile)?.id}
-              onChange={id => {
-                const found = sortedProfiles.find(p => p.id === id);
-                if (found) {
-                  setSelectedProfile(found.name);
-                  if (onSelectProfile) onSelectProfile(found);
-                }
-              }}
-              placeholder="Select Profile"
-              className="flex-1 min-w-0"
-              buttonClassName="w-full bg-emerald-50 border border-emerald-200 text-emerald-955 text-xs font-bold font-serif"
-              groupByCategory={true}
-            />
-            <Compass size={14} className="text-emerald-700 shrink-0" />
-          </div>
-          <div className="text-[10px] text-slate-500 px-1">Select Profile</div>
-          <div className="flex-1 min-h-0 overflow-y-auto border-t border-slate-100 pt-1 space-y-2">
-            {filteredProfiles.length > 0 ? (
-              groupedCategories.map((catGroup) => {
-                const isCatExpanded = expandedFolders[catGroup.categoryName] !== false;
-                return (
-                  <div key={catGroup.categoryName} className="space-y-1">
-                    <button
-                      type="button"
-                      onClick={() => toggleFolder(catGroup.categoryName)}
-                      className="w-full px-2 py-1 text-[10px] uppercase font-extrabold tracking-wider bg-emerald-50 hover:bg-emerald-100 rounded flex items-center justify-between text-left font-serif text-emerald-950 transition-colors"
-                    >
-                      <span className="flex items-center gap-1">
-                        <span>{isCatExpanded ? '📂' : '📁'}</span>
-                        {catGroup.categoryName}
-                      </span>
-                      <span className="text-[8px] opacity-60">{isCatExpanded ? '▼' : '▶'}</span>
-                    </button>
-                    
-                    {isCatExpanded && (
-                      <div className="pl-1.5 space-y-1.5 border-l border-emerald-800/10 ml-1">
-                        {catGroup.groups.map((fam) => {
-                          const famKey = `family_${fam.head.id}`;
-                          const isFamExpanded = expandedFolders[famKey] !== false;
-                          return (
-                            <div key={fam.head.id} className="space-y-0.5">
-                              <button
-                                type="button"
-                                onClick={() => toggleFolder(famKey)}
-                                className="w-full px-1.5 py-0.5 text-[9px] font-bold text-amber-800 hover:text-amber-900 bg-amber-50/50 hover:bg-amber-50 rounded flex items-center justify-between text-left transition-colors"
-                              >
-                                <span className="flex items-center gap-1">
-                                  <span>👨‍👩‍👧‍👦</span>
-                                  {fam.head.name}'s Group
-                                </span>
-                                <span className="text-[7px] opacity-60">{isFamExpanded ? '▼' : '▶'}</span>
-                              </button>
-                              
-                              {isFamExpanded && (
-                                <div className="pl-2 border-l border-amber-800/10 ml-1 space-y-0.5">
-                                  {fam.showHead && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setSelectedProfile(fam.head.name);
-                                        if (onSelectProfile) onSelectProfile(fam.head);
-                                      }}
-                                      className={`w-full text-left px-2 py-1 text-xs font-serif truncate block ${
-                                        fam.head.name === selectedProfile ? 'bg-slate-600 text-white font-bold' : 'text-emerald-950 hover:bg-emerald-50'
-                                      }`}
-                                    >
-                                      {fam.head.name} (Self)
-                                    </button>
-                                  )}
-                                  {fam.members.map((m) => {
-                                    const isActive = m.name === selectedProfile;
-                                    return (
-                                      <button
-                                        type="button"
-                                        key={m.id}
-                                        onClick={() => {
-                                          setSelectedProfile(m.name);
-                                          if (onSelectProfile) onSelectProfile(m);
-                                        }}
-                                        className={`w-full text-left px-2 py-1 text-xs font-serif truncate block ${
-                                          isActive ? 'bg-slate-600 text-white font-bold' : 'text-slate-600 hover:bg-emerald-50'
-                                        }`}
-                                      >
-                                        ├─ {m.name} {m.relationship ? `(${m.relationship})` : ''}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
+              <button 
+                onClick={() => setViewMode('orrery')} 
+                className={`px-4 py-1.5 rounded-full transition-all duration-200 uppercase tracking-wider ${viewMode === 'orrery' ? 'bg-cyan-600 text-white shadow' : 'text-slate-300 hover:text-white'}`}
+              >
+                Cosmic Orrery
+              </button>
+              <button 
+                onClick={() => setViewMode('calendar')} 
+                className={`px-4 py-1.5 rounded-full transition-all duration-200 uppercase tracking-wider ${viewMode === 'calendar' ? 'bg-emerald-600 text-white shadow' : 'text-slate-300 hover:text-white'}`}
+              >
+                Calendar
+              </button>
+              <button 
+                onClick={() => setViewMode('muhurtha')} 
+                className={`px-4 py-1.5 rounded-full transition-all duration-200 uppercase tracking-wider ${viewMode === 'muhurtha' ? 'bg-[#fbbf24] text-[#1c0b00] shadow' : 'text-slate-300 hover:text-white'}`}
+              >
+                Muhurtha Dial
+              </button>
+            </div>
 
-                        {catGroup.standaloneItems.map((p) => {
-                          const isActive = p.name === selectedProfile;
-                          return (
-                            <button
-                              key={p.id}
-                              type="button"
-                              onClick={() => {
-                                setSelectedProfile(p.name);
-                                if (onSelectProfile) onSelectProfile(p);
-                              }}
-                              className={`w-full text-left px-2 py-1 text-xs font-serif truncate block ${
-                                isActive ? 'bg-slate-600 text-white font-bold' : 'text-emerald-950 hover:bg-emerald-50'
-                              }`}
-                            >
-                              {p.name}
-                            </button>
-                          );
-                        })}
-                      </div>
+            {/* TOP PROFILE BAR BELOW ASTROWATCH TABS */}
+            {savedProfiles && savedProfiles.length > 0 && (
+              <div className="w-full bg-[#fdfde8] border border-amber-300/80 rounded-2xl px-3.5 py-2 shadow-sm flex flex-wrap items-center justify-between gap-2.5 text-xs">
+                <div className="flex items-center gap-2 flex-1 min-w-[260px]">
+                  <div className="flex items-center gap-1 text-[11px] font-bold text-amber-900 uppercase tracking-wider shrink-0">
+                    <User size={13} className="text-amber-600" />
+                    <span>Native Profile:</span>
+                  </div>
+                  <div className="flex-1 max-w-xs min-w-[170px]">
+                    <SearchableDropdown
+                      options={savedProfiles}
+                      value={profile?.id || (profile?.name ? generateWatchProfileId(profile) : '')}
+                      onChange={(selectedId) => {
+                        const target = savedProfiles.find(p => (p.id && p.id === selectedId) || generateWatchProfileId(p) === selectedId);
+                        if (target && onSelectProfile) {
+                          onSelectProfile(target);
+                        } else if (onSelectProfile) {
+                          onSelectProfile(selectedId);
+                        }
+                      }}
+                      placeholder="Select Profile..."
+                      buttonClassName="w-full bg-white border border-slate-300 hover:border-amber-500 text-slate-800 py-1 px-2.5 rounded-lg text-xs font-semibold shadow-sm flex items-center justify-between truncate"
+                      groupByCategory={true}
+                    />
+                  </div>
+                  {onOpenQuickEdit && (
+                    <button
+                      onClick={onOpenQuickEdit}
+                      className="p-1.5 bg-amber-100/70 hover:bg-amber-200 text-amber-900 border border-amber-300 rounded-lg transition-colors shrink-0"
+                      title="Edit Native Details"
+                    >
+                      <Edit3 size={13} />
+                    </button>
+                  )}
+                  {onOpenProfileManager && (
+                    <button
+                      onClick={onOpenProfileManager}
+                      className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-lg transition-colors text-xs font-semibold flex items-center gap-1 shrink-0"
+                      title="Manage Saved Profiles"
+                    >
+                      <Users size={13} />
+                      <span className="hidden sm:inline text-[11px]">Manage</span>
+                    </button>
+                  )}
+                </div>
+
+                {profile && (
+                  <div className="flex items-center gap-2 text-[11px] text-slate-600 font-medium flex-wrap">
+                    <span className="font-serif font-bold text-amber-950 text-xs px-2.5 py-0.5 bg-amber-100 border border-amber-200 rounded-lg truncate max-w-[160px]" title={profile.name}>
+                      {profile.name || 'Unknown'}
+                    </span>
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-200/80 text-amber-900 capitalize shrink-0">
+                      {profile.category || 'Family'}
+                    </span>
+                    {profile.dob && (
+                      <span className="flex items-center gap-1 text-slate-700 font-semibold truncate" title={`DOB: ${profile.dob} ${profile.time || ''}`}>
+                        <CalendarIcon size={11} className="text-amber-600 shrink-0" />
+                        <span>{profile.dob}{profile.time ? ` (${profile.time})` : ''}</span>
+                      </span>
+                    )}
+                    {(profile.city || profile.currentCity) && (
+                      <span className="flex items-center gap-1 text-slate-700 font-semibold truncate" title={`Location: ${profile.currentCity || profile.city}`}>
+                        <MapPin size={11} className="text-emerald-600 shrink-0" />
+                        <span>{profile.currentCity || profile.city}</span>
+                      </span>
                     )}
                   </div>
-                );
-              })
-            ) : (
-              <div className="text-center text-[10px] text-slate-400 py-3 font-serif">No profiles found</div>
+                )}
+              </div>
             )}
-          </div>
-        </aside>
-
-        <main className="flex-1 min-w-0 flex flex-col items-center justify-start relative overflow-hidden">
-          <div className="mb-3 flex flex-col items-center gap-3">
-            <div className="bg-slate-800 text-white px-4 py-2 rounded-full text-xs font-mono font-bold flex items-center gap-2 shadow">
-              <Clock size={12} className="text-amber-400"/>
-              <span>{time.toLocaleDateString('en-GB')}</span> <span className="text-amber-300">{time.toLocaleTimeString()}</span>
-            </div>
-
-            <div className="flex bg-slate-800 rounded-full p-1 text-[11px] font-black shadow-lg flex-wrap justify-center gap-0.5">
-              <button onClick={() => setViewMode('chart')} className={`px-4 py-1.5 rounded-full ${viewMode==='chart'?'bg-amber-600 text-white shadow':'text-white'}`}>Transit Watch</button>
-              <button onClick={() => setViewMode('orrery')} className={`px-4 py-1.5 rounded-full ${viewMode==='orrery'?'bg-cyan-600 text-white shadow':'text-white'}`}>Cosmic Orrery</button>
-              <button onClick={() => setViewMode('vargas')} className={`px-4 py-1.5 rounded-full ${viewMode==='vargas'?'bg-purple-600 text-white shadow':'text-white'}`}>Vargas Grid</button>
-              <button onClick={() => setViewMode('muhurtha')} className={`px-4 py-1.5 rounded-full ${viewMode==='muhurtha'?'bg-[#fbbf24] text-[#1c0b00] shadow':'text-white'}`}>Muhurtha Dial</button>
-            </div>
           </div>
 
           <div className="flex items-start justify-center flex-1 w-full min-h-0 overflow-auto pb-4">
           {viewMode === 'chart' && <WatchFace time={time} transits={transits} natalPlanets={natalPlanets} lagnaIndex={lagnaIndex} sunTimes={sunTimes} onSymbolClick={handleWatchClick} />}
           {viewMode === 'orrery' && <CosmicOrrery transits={transits} natalPlanets={natalPlanets} lagnaIndex={lagnaIndex} sunTimes={sunTimes} onSymbolClick={handleWatchClick} />}
-          {viewMode === 'muhurtha' && <MuhurthaDialView profile={profile} time={time} geminiKey={geminiKey} astroLevel={astroLevel} language={language} />}
-          {viewMode === 'vargas' && (
-            <div className="flex flex-col xl:flex-row gap-4 items-center justify-center">
-              <NorthIndianChart planets={natalPlanets} lagnaIndex={lagnaIndex} chartTitle="Rasi Kundali (D1)" onSymbolClick={handleWatchClick} />
-              <div className="flex flex-col items-center gap-2">
-                <div className="flex bg-slate-200 rounded-full p-0.5 text-[9px] font-bold">
-                  {['d9','d10','d6','d20'].map(d => <button key={d} onClick={()=>setSubChart(d)} className={`px-2 py-1 rounded-full uppercase ${subChart===d?'bg-purple-600 text-white':''}`}>{d}</button>)}
-                </div>
-                {subChart==='d9' && <NorthIndianChart planets={d9Planets} lagnaIndex={lagnaIndex} chartTitle="Navamsha (D9)" onSymbolClick={handleWatchClick} />}
-                {subChart==='d10' && <NorthIndianChart planets={d10Planets} lagnaIndex={lagnaIndex} chartTitle="Dashamsha (D10)" onSymbolClick={handleWatchClick} />}
-                {subChart==='d6' && <NorthIndianChart planets={d6Planets} lagnaIndex={lagnaIndex} chartTitle="Shashthamsha (D6)" onSymbolClick={handleWatchClick} />}
-                {subChart==='d20' && <NorthIndianChart planets={d20Planets} lagnaIndex={lagnaIndex} chartTitle="Vimshamsha (D20)" onSymbolClick={handleWatchClick} />}
-              </div>
-            </div>
-          )}
+          {viewMode === 'muhurtha' && <MuhurthaDialView profile={activeProfileForDials} time={time} geminiKey={geminiKey} astroLevel={astroLevel} language={language} />}
+          {viewMode === 'calendar' && <CalendarModule profile={activeProfileForDials} time={time} />}
           </div>
         </main>
 
-        <aside className={`w-full lg:w-[360px] shrink-0 bg-[#fdfde8] border border-amber-200 p-3 rounded-2xl shadow-lg flex flex-col overflow-hidden h-[calc(100vh-80px)] ${viewMode === 'muhurtha' ? 'hidden' : ''}`}>
-          <div className="flex items-center justify-between gap-3 mb-2 shrink-0">
-            <div>
-              <div className="text-[11px] font-black uppercase tracking-widest text-amber-900">Astro AI Studio</div>
-              <div className="text-[9px] text-slate-500">Vedic analytical tools & real-time guidance.</div>
+        <div className="w-full lg:w-[360px] shrink-0 flex flex-col gap-4 h-auto lg:h-[calc(100vh-120px)]">
+          {/* VIMSHOTTARI DASA BOX */}
+          <div className="bg-white border-2 border-green-800 rounded-2xl overflow-hidden shadow-lg w-full h-[300px] lg:h-auto lg:flex-grow flex flex-col min-h-0">
+            <div className="bg-green-800 text-white px-4 py-3 text-xs font-bold uppercase flex items-center gap-2 shrink-0">
+              <Sparkles size={14}/> Vimshottari Dasa
             </div>
-            <span className="text-[9px] text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-250">Live AI</span>
-          </div>
+            
+            <div className="bg-slate-50 flex-1 overflow-y-auto p-3 custom-scrollbar">
+              {upcomingDasas.filter(dasa => {
+                if (!profile?.dod) return true;
+                return new Date(dasa.dateStr) <= new Date(profile.dod);
+              }).map((dasa, i) => {
+                const md = String(AstroEngine.PLANET_SHORTS[dasa.planets[0]]);
+                const ad = String(AstroEngine.PLANET_SHORTS[dasa.planets[1]]);
+                const isCurrent = currentDasa && currentDasa.mahadasha === dasa.planets[0] && currentDasa.antardasha === dasa.planets[1];
 
-          <div className="flex bg-amber-250/30 rounded-full p-0.5 text-[9px] mb-3 shrink-0">
-            <button onClick={()=>setPanelTab('interpret')} className={`flex-1 py-1 rounded-full font-bold transition-all text-center ${panelTab==='interpret'?'bg-amber-600 text-white shadow-sm':'text-amber-900 hover:bg-amber-200/50'}`}>Interpretation</button>
-            <button onClick={()=>setPanelTab('spirituality')} className={`flex-1 py-1 rounded-full font-bold transition-all text-center ${panelTab==='spirituality'?'bg-amber-600 text-white shadow-sm':'text-amber-900 hover:bg-amber-200/50'}`}>Spirituality</button>
-            <button onClick={()=>setPanelTab('longevity')} className={`flex-1 py-1 rounded-full font-bold transition-all text-center ${panelTab==='longevity'?'bg-amber-600 text-white shadow-sm':'text-amber-900 hover:bg-amber-200/50'}`}>Longevity</button>
-          </div>
-
-          {panelTab === 'interpret' && (
-            <div className="flex-grow flex flex-col min-h-0 overflow-hidden">
-              {/* Active Context Card */}
-              <div className="bg-white border border-slate-200 rounded-xl p-2.5 mb-2 text-[10px] text-slate-700 shrink-0">
-                <div className="font-bold uppercase text-[8px] tracking-wide mb-1 text-slate-500">Active context</div>
-                {selectedContext ? (
-                  <div className="space-y-0.5">
-                    <div className="font-bold text-slate-900 text-[11px]">{selectedContext.title}</div>
-                    {selectedContext.subtitle ? <div className="text-[8px] text-slate-500">{selectedContext.subtitle}</div> : null}
-                    <div className="text-[9px] leading-snug text-slate-600 whitespace-pre-wrap max-h-[60px] overflow-y-auto">{selectedContext.text}</div>
-                  </div>
-                ) : (
-                  <div className="text-[9px] text-slate-500 italic">Click any planet, house, nakshatra, or yoga on the charts to anchor your AI queries.</div>
-                )}
-              </div>
-
-              {/* Scrollable Chat Area */}
-              <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pb-2 pr-1 scrollbar-thin">
-                {chatMessages.map((msg, idx) => (
-                  <div key={idx} className={`rounded-xl p-2.5 ${msg.role === 'assistant' ? 'bg-slate-100 text-slate-800' : 'bg-amber-100/60 text-slate-900'} shadow-sm`}> 
-                    <div className="text-[8px] uppercase tracking-wide font-black mb-0.5 text-slate-500">{msg.role === 'assistant' ? 'AI' : 'You'}</div>
-                    <div className="text-[10.5px] leading-normal whitespace-pre-wrap">{msg.text}</div>
-                  </div>
-                ))}
-                {chatLoading && (
-                  <div className="rounded-xl p-2.5 bg-slate-100 text-slate-800 shadow-sm animate-pulse flex items-center gap-1.5">
-                    <Loader2 size={10} className="animate-spin text-amber-600" />
-                    <span className="text-[9px] font-bold text-slate-500 uppercase tracking-wider">Consulting stars...</span>
-                  </div>
-                )}
-                <div ref={chatEndRef} />
-
-                {/* SUGGESTED FAQS DRAWER (now inline-scrollable inside interpretation) */}
-                <div className="border border-amber-100 rounded-xl p-2 bg-amber-50/20 mt-2">
-                  <button 
-                    type="button"
-                    onClick={() => setFaqOpen(!faqOpen)}
-                    className="w-full text-left text-[9px] font-bold text-amber-800 flex justify-between items-center outline-none cursor-pointer"
-                  >
-                    <span className="flex items-center gap-1"><span>❓</span> Suggested FAQs / Prompts</span>
-                    <span className="text-[8px]">{faqOpen ? '▲' : '▼'}</span>
-                  </button>
-                  
-                  {faqOpen && (
-                    <div className="mt-2 space-y-1.5 max-h-[180px] overflow-y-auto pr-1">
-                      {ASTRO_FAQS.map((cat, cIdx) => {
-                        const isCatExpanded = expandedFaqCat === cIdx;
-                        return (
-                          <div key={cIdx} className="border border-amber-100/30 rounded-lg overflow-hidden bg-white">
-                            <button
-                              type="button"
-                              onClick={() => setExpandedFaqCat(isCatExpanded ? null : cIdx)}
-                              className="w-full text-left px-2 py-1 text-[9px] font-bold text-slate-700 bg-slate-50 hover:bg-amber-50 flex justify-between items-center outline-none cursor-pointer transition-all"
-                            >
-                              <span className="flex items-center gap-1 text-left">
-                                <span>{cat.icon}</span> {cat.category}
+                return (
+                  <details key={i} className={`mb-2 border rounded-xl shadow-sm group transition-all ${isCurrent ? 'bg-green-50 border-green-400 ring-1 ring-green-400' : 'bg-white border-slate-200'}`}>
+                    <summary className="list-none cursor-pointer p-3 text-sm font-bold flex items-center hover:bg-slate-50 transition-colors rounded-xl outline-none">
+                      <span className={`text-[10px] mr-3 transition-transform duration-200 group-open:rotate-90 ${isCurrent ? 'text-green-600' : 'text-blue-500'}`}>▶</span>
+                      <span className={`w-7 text-center ${AstroEngine.PLANET_TEXT_COLORS[dasa.planets[0]] || 'text-slate-700'}`}>{md}</span>
+                      <span className="text-slate-300 mx-1">▶</span>
+                      <span className={`w-7 text-center ${AstroEngine.PLANET_TEXT_COLORS[dasa.planets[1]] || 'text-slate-700'}`}>{ad}</span>
+                      <span className={`ml-auto text-xs ${isCurrent ? 'text-green-700 font-extrabold' : 'text-slate-500 font-normal'}`}>
+                        {isCurrent ? `CURRENT (Ends: ${dasa.endDateStr})` : String(dasa.dateStr)}
+                      </span>
+                    </summary>
+                    
+                    <div className="px-2 pb-2 pt-1 border-t border-slate-100 bg-slate-50/50 rounded-b-xl text-xs">
+                      {dasa.pd && dasa.pd.length > 0 ? (
+                        dasa.pd.map((pd, j) => {
+                          const pdName = String(AstroEngine.PLANET_SHORTS[pd.planet]);
+                          return (
+                            <div key={j} className="flex justify-between items-center py-1.5 px-6 text-slate-600 border-b border-slate-200/50 last:border-0 hover:bg-slate-100/50 rounded">
+                              <span className="flex gap-2">
+                                <span className="text-slate-400">{md} - {ad} -</span> 
+                                <span className={`font-bold ${AstroEngine.PLANET_TEXT_COLORS[pd.planet] || 'text-slate-700'}`}>{pdName}</span>
                               </span>
-                              <span className="text-[8px] text-slate-400">{isCatExpanded ? '▼' : '▶'}</span>
-                            </button>
-                            {isCatExpanded && (
-                              <div className="p-1.5 bg-white space-y-1.5">
-                                {cat.subcategories.map((sub, sIdx) => (
-                                  <div key={sIdx} className="space-y-1">
-                                    <div className="text-[8px] font-bold text-slate-400 uppercase tracking-tight border-b border-slate-100 pb-0.5">{sub.name}</div>
-                                    <ul className="space-y-1 pl-1">
-                                      {sub.questions.map((q, qIdx) => (
-                                        <li key={qIdx} className="text-left">
-                                          <button 
-                                            type="button"
-                                            onClick={() => setChatInput(q)}
-                                            className="w-full text-left text-[9.5px] text-amber-700 hover:text-amber-950 font-medium hover:underline bg-transparent border-0 p-0 cursor-pointer transition-colors leading-tight"
-                                          >
-                                            • {q}
-                                          </button>
-                                        </li>
-                                      ))}
-                                    </ul>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        );
-                      })}
+                              <span>{pd.dateStr}</span>
+                            </div>
+                          );
+                        })
+                      ) : (
+                        <div className="text-slate-400 italic px-4 py-2 text-center">PD calculations not available for this period.</div>
+                      )}
                     </div>
-                  )}
-                </div>
-              </div>
+                  </details>
+                );
+              })}
+            </div>
+          </div>
 
-              {/* Chat Submit Form */}
-              <form onSubmit={handleChatSubmit} className="bg-slate-50 border-t border-slate-250 pt-2 shrink-0">
-                <label className="text-[9px] font-bold uppercase tracking-wide text-slate-500">Ask a custom question</label>
-                <textarea
-                  rows={2}
-                  value={chatInput}
-                  onChange={(e) => setChatInput(e.target.value)}
-                  disabled={chatLoading}
-                  placeholder={selectedContext ? 'Ask about this selected element...' : 'Ask about the chart, or click an element first...'}
-                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-amber-500 transition-colors disabled:opacity-50 resize-none"
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      handleChatSubmit(e);
-                    }
-                  }}
+          {/* LOCATION CONTROL BOX */}
+          <div className="bg-[#fdfbf6] border border-amber-200 rounded-2xl shadow-lg p-4 shrink-0 transition-all">
+            <div className="flex items-center justify-between mb-3 pb-3 border-b border-amber-200/50">
+              <div className="text-[11px] font-extrabold text-slate-700 uppercase flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2a8 8 0 0 0-8 8c0 5.25 8 12 8 12s8-6.75 8-12a8 8 0 0 0-8-8z"></path><circle cx="12" cy="10" r="3"></circle></svg>
+                OBSERVATION LOCATION
+              </div>
+              <div className="bg-amber-100/70 border border-amber-300 px-2 py-0.5 rounded text-[9.5px] font-bold text-amber-800 max-w-[150px] truncate" title={resolvedLoc.city}>
+                {resolvedLoc.city}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <label className="flex items-center gap-3 text-xs font-bold text-slate-800 cursor-pointer">
+                <input 
+                  type="radio" 
+                  name="locMode" 
+                  value="current"
+                  checked={locMode === 'current'} 
+                  onChange={() => setLocMode('current')}
+                  className="w-3.5 h-3.5 cursor-pointer accent-amber-600 animate-in zoom-in-50" 
                 />
-                <div className="mt-1.5 flex items-center justify-between gap-2">
-                  <div className="flex gap-1 text-[8px] text-slate-500">
-                    <button type="button" disabled={chatLoading} onClick={() => setChatInput('How does this placement shape career?')} className="rounded bg-slate-100 px-1.5 py-0.5 hover:bg-slate-200 transition disabled:opacity-50">Career</button>
-                    <button type="button" disabled={chatLoading} onClick={() => setChatInput('What does this tell me about relationships?')} className="rounded bg-slate-100 px-1.5 py-0.5 hover:bg-slate-200 transition disabled:opacity-50">Love</button>
-                  </div>
-                  <button type="submit" disabled={chatLoading} className="rounded bg-amber-600 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-white hover:bg-amber-700 transition disabled:opacity-50">
-                    {chatLoading ? 'Asking...' : 'Ask AI'}
-                  </button>
-                </div>
-              </form>
-            </div>
-          )}
+                <span className={locMode === 'current' ? "text-slate-900 font-extrabold" : "text-slate-650 font-medium"}>
+                  Person's Current: <span className="text-slate-500 font-normal">{profile?.sameAsBirth !== false ? (profile?.city || 'Birth Loc') : (profile?.currentCity || 'Rishikesh')}</span>
+                </span>
+              </label>
 
-          {panelTab === 'spirituality' && (
-            <div className="flex-grow flex flex-col min-h-0 overflow-hidden">
-              {/* Scrollable Content */}
-              <div className="flex-1 min-h-0 overflow-y-auto space-y-3 pr-1 scrollbar-thin">
-                <div className="bg-teal-55/10 border border-teal-200 rounded-xl p-3 shadow-sm text-[10px]">
-                  <div className="font-black text-teal-900 uppercase tracking-widest border-b border-teal-200 pb-1 mb-2">Spiritual Path Yogas</div>
-                  {spiritualYogas.map((y, i) => (
-                    <div 
-                      key={i} 
-                      className="mb-2 p-2 rounded-lg bg-white border border-teal-100 hover:border-teal-300 cursor-pointer transition-all flex items-start justify-between group shadow-xs"
-                      onClick={() => handleSymbolClick({
-                        title: y.name,
-                        subtitle: 'Spiritual Yoga',
-                        text: y.desc,
-                        promptData: { type: 'spiritual_yoga', involved: y.involved, yoga: y }
-                      })}
-                    >
-                      <div className="flex-1">
-                        <div className="font-bold text-teal-900 text-[11px] mb-0.5">{y.name}</div>
-                        <div className="text-slate-600 text-[9.5px] leading-snug">{y.desc}</div>
-                      </div>
-                      <span className="text-[8px] bg-teal-100 text-teal-800 px-1.5 py-0.5 rounded font-mono font-bold uppercase tracking-wider opacity-60 group-hover:opacity-100 transition-opacity flex items-center gap-0.5 ml-2 shrink-0"><Cpu size={10} /> AI</span>
-                    </div>
-                  ))}
-                  {spiritualYogas.length === 0 && (
-                    <div className="text-slate-500 italic text-center py-4">No prominent spiritual yogas detected in the core birth chart.</div>
+              <label className="flex items-center gap-3 text-xs font-bold text-slate-800 cursor-pointer">
+                <input 
+                  type="radio" 
+                  name="locMode" 
+                  value="astrologer"
+                  checked={locMode === 'astrologer'} 
+                  onChange={() => setLocMode('astrologer')}
+                  className="w-3.5 h-3.5 cursor-pointer accent-amber-600" 
+                />
+                <span className={locMode === 'astrologer' ? "text-slate-900 font-extrabold" : "text-slate-650 font-medium"}>
+                  Astrologer (Hyderabad)
+                </span>
+              </label>
+
+              <label className="flex items-center gap-3 text-xs font-bold text-slate-800 cursor-pointer">
+                <input 
+                  type="radio" 
+                  name="locMode" 
+                  value="birth"
+                  checked={locMode === 'birth'} 
+                  onChange={() => setLocMode('birth')}
+                  className="w-3.5 h-3.5 cursor-pointer accent-amber-600" 
+                />
+                <span className={locMode === 'birth' ? "text-slate-900 font-extrabold" : "text-slate-650 font-medium"}>
+                  Person's Birth: <span className="text-slate-500 font-normal">{profile?.city || 'Hyderabad'}</span>
+                </span>
+              </label>
+            </div>
+            
+            <div className="mt-2.5 pt-2 border-t border-amber-100/50 text-[10px] text-slate-500 font-mono flex items-center justify-between">
+              <span>Lat: {resolvedLoc.lat.toFixed(4)}°</span>
+              <span>Lon: {resolvedLoc.lon.toFixed(4)}°</span>
+              <span>TZ: UTC+{resolvedLoc.tzone}</span>
+            </div>
+          </div>
+
+          {/* TIME CONTROL BOX */}
+          <div className="bg-[#fdfbf6] border border-amber-200 rounded-2xl shadow-lg p-4 shrink-0 transition-all">
+            
+            {/* HEADER WITH NEW DIGITAL CLOCK DISPLAY */}
+            <div className="flex items-center justify-between mb-3 pb-3 border-b border-amber-200/50">
+              <div className="text-[11px] font-extrabold text-slate-700 uppercase flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg> 
+                TIME CONTROL
+              </div>
+              
+              {/* LIVE WATCH BADGE */}
+              <div className="bg-white border border-amber-200 px-2 py-1 rounded text-[10px] font-bold text-amber-700 shadow-inner tabular-nums tracking-wide">
+                {time.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} • {time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2.5">
+              {/* NATAL (PERSON'S BIRTH) RADIO */}
+              <label className="flex items-center gap-3 text-sm font-bold text-slate-800 cursor-pointer">
+                <input 
+                  type="radio" 
+                  name="watchTimeMode" 
+                  checked={timeMode === 'natal'} 
+                  onChange={() => {
+                    setTimeMode('natal');
+                    setIsRealtime(false);
+                    if (getNatalDateObj) {
+                      setTime(getNatalDateObj);
+                    }
+                    setLocMode('birth');
+                  }}
+                  className="w-4 h-4 cursor-pointer accent-amber-800" 
+                />
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className={timeMode === 'natal' ? "text-amber-950 font-bold" : "text-slate-600 font-medium"}>
+                    Natal (Person's Birth)
+                  </span>
+                  {profile?.dob && (
+                    <span className="text-[10px] font-bold text-amber-800 bg-amber-100 border border-amber-300 px-1.5 py-0.5 rounded">
+                      {profile.dob} {profile.time || profile.tob || ''}
+                    </span>
                   )}
                 </div>
+              </label>
 
-                {/* Inline AI guidance result */}
-                {spiritualityAiResult && (
-                  <div className="bg-white p-3 rounded-xl border border-teal-100 shadow-sm animate-in fade-in duration-200">
-                    <div className="font-bold text-[9px] uppercase text-teal-700 mb-1.5 flex items-center gap-1">
-                      <Cpu size={12}/> AI Guru Guidance:
-                    </div>
-                    <p className="text-[10.5px] text-slate-800 font-serif leading-relaxed italic border-l-2 border-teal-400 pl-2.5">
-                      {spiritualityAiResult.text}
-                    </p>
+              {/* CUSTOM RADIO */}
+              <label className="flex items-center gap-3 text-sm font-bold text-slate-800 cursor-pointer">
+                <input 
+                  type="radio" 
+                  name="watchTimeMode" 
+                  checked={timeMode === 'custom'} 
+                  onChange={() => {
+                    setTimeMode('custom');
+                    setIsRealtime(false);
+                  }}
+                  className="w-4 h-4 cursor-pointer accent-slate-800" 
+                />
+                <span className={timeMode === 'custom' ? "text-slate-900" : "text-slate-600 font-medium"}>Custom</span>
+              </label>
+              
+              {/* REALTIME RADIO */}
+              <label className="flex items-center gap-3 text-sm font-bold text-slate-800 cursor-pointer">
+                <input 
+                  type="radio" 
+                  name="watchTimeMode" 
+                  checked={timeMode === 'realtime'} 
+                  onChange={() => {
+                    setTimeMode('realtime');
+                    setIsRealtime(true);
+                    setTime(new Date()); 
+                  }}
+                  className="w-4 h-4 cursor-pointer accent-green-600" 
+                />
+                <div className="flex items-center gap-2">
+                  {isRealtime && <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse shadow-[0_0_5px_rgba(34,197,94,0.6)]"></span>}
+                  <span className={timeMode === 'realtime' ? "text-slate-900" : "text-slate-600 font-medium"}>Realtime</span>
+                </div>
+              </label>
+
+              {/* EXPANDING TIME BUTTONS & EXACT CALENDAR PICKER */}
+              {!isRealtime && (
+                <div className="mt-2 pt-3 border-t border-slate-200/60 animate-in slide-in-from-top-2 fade-in duration-200">
+                  
+                  {/* NEW: EXACT DATE/TIME INPUT */}
+                  <div className="mb-2">
+                    <input 
+                      type="datetime-local" 
+                      value={localTimeStr}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setLocalTimeStr(val);
+                        if (val) {
+                          const newDate = new Date(val);
+                          if (!isNaN(newDate.getTime())) {
+                            // Only update parent state if year is complete (>= 1000) to prevent input locking during typing
+                            if (newDate.getFullYear() >= 1000) {
+                              setTime(newDate);
+                            }
+                          }
+                        }
+                      }}
+                      onBlur={() => {
+                        if (time) {
+                          const formatted = new Date(time.getTime() - time.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+                          setLocalTimeStr(formatted);
+                        }
+                      }}
+                      className="w-full text-xs p-2 border border-amber-200 rounded-lg text-slate-700 bg-white shadow-inner focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400 font-medium cursor-pointer"
+                    />
                   </div>
-                )}
-              </div>
 
-              {/* Sticky bottom AI Spiritual button */}
-              <div className="pt-2 border-t border-slate-200 bg-slate-50/50 shrink-0">
-                <button 
-                  type="button"
-                  onClick={handleAskAiSpirituality} 
-                  disabled={spiritualityAiLoading || spiritualYogas.length === 0} 
-                  className="w-full bg-teal-600 hover:bg-teal-700 text-white py-2 rounded-lg font-bold text-[10px] flex items-center justify-center gap-1.5 shadow-sm transition-colors disabled:opacity-50 uppercase tracking-wider"
-                >
-                  {spiritualityAiLoading ? <Loader2 size={12} className="animate-spin"/> : <span>🧘</span>}
-                  Get AI Spiritual Path Guidance
-                </button>
-              </div>
-            </div>
-          )}
-
-          {panelTab === 'longevity' && (
-            <div className="flex-grow flex flex-col min-h-0 overflow-hidden">
-              {/* Scrollable Content */}
-              <div className="flex-1 min-h-0 overflow-y-auto space-y-3 pr-1 scrollbar-thin">
-                {longevityResult ? (
-                  <div className="space-y-3">
-                    <div className="border border-rose-200 rounded-xl p-3 bg-rose-50/10 text-[10px] text-slate-800">
-                      <div className="font-black text-rose-900 uppercase tracking-widest border-b border-rose-200 pb-1 mb-2 text-left">Longevity & Maraka Analysis</div>
-                      
-                      <div className="space-y-1.5 text-left mb-3">
-                        <div className="font-bold text-[9px] uppercase tracking-wide text-rose-700 font-serif">Maraka & Badhaka Lords:</div>
-                        <ul className="space-y-1">
-                          <li 
-                            className="p-1.5 rounded-lg bg-white border border-rose-100/50 hover:border-rose-200 cursor-pointer transition-all flex items-center justify-between group shadow-2xs"
-                            onClick={() => handleSymbolClick({ title: 'Primary Maraka Lords', subtitle: 'Maraka Evaluation', text: 'Primary Maraka lords (lords of 2nd and 7th houses) indicate physical vulnerabilities, health check periods, and life transition cycles.', promptData: { type: 'longevity_item', itemType: 'Primary Maraka Lords', value: longevityResult.marakas.primary } })}
-                          >
-                            <div>
-                              <strong className="text-rose-900">Primary (2nd/7th):</strong> <span className="text-slate-700 font-bold ml-1">{longevityResult.marakas.primary.join(', ') || 'None'}</span>
-                            </div>
-                            <span className="text-[8px] bg-rose-100 text-rose-800 px-1.5 py-0.5 rounded font-mono font-bold uppercase tracking-wider opacity-60 group-hover:opacity-100 transition-opacity flex items-center gap-0.5 shrink-0"><Cpu size={10} /> AI</span>
-                          </li>
-                          <li 
-                            className="p-1.5 rounded-lg bg-white border border-rose-100/50 hover:border-rose-200 cursor-pointer transition-all flex items-center justify-between group shadow-2xs"
-                            onClick={() => handleSymbolClick({ title: 'Badhaka Lords', subtitle: 'Maraka Evaluation', text: 'Badhaka lords indicate stubborn obstructions or hidden challenges, determined by whether the Ascendant sign is Movable, Fixed, or Dual.', promptData: { type: 'longevity_item', itemType: 'Badhaka Lords', value: longevityResult.marakas.badhakas } })}
-                          >
-                            <div>
-                              <strong className="text-amber-900">Badhakas:</strong> <span className="text-slate-700 font-bold ml-1">{longevityResult.marakas.badhakas.join(', ') || 'None'}</span>
-                            </div>
-                            <span className="text-[8px] bg-rose-100 text-rose-800 px-1.5 py-0.5 rounded font-mono font-bold uppercase tracking-wider opacity-60 group-hover:opacity-100 transition-opacity flex items-center gap-0.5 shrink-0"><Cpu size={10} /> AI</span>
-                          </li>
-                          <li 
-                            className="p-1.5 rounded-lg bg-white border border-rose-100/50 hover:border-rose-200 cursor-pointer transition-all flex items-center justify-between group shadow-2xs"
-                            onClick={() => handleSymbolClick({ title: 'Secondary Maraka Lords', subtitle: 'Maraka Evaluation', text: 'Secondary maraka indicators include the lords of the 3rd and 8th houses, which represent primary vitality and lifespan determinants.', promptData: { type: 'longevity_item', itemType: 'Secondary Maraka Lords', value: longevityResult.marakas.secondary } })}
-                          >
-                            <div>
-                              <strong className="text-slate-800 font-medium">Secondary (3rd/8th):</strong> <span className="text-slate-700 ml-1">{longevityResult.marakas.secondary.join(', ') || 'None'}</span>
-                            </div>
-                            <span className="text-[8px] bg-rose-100 text-rose-800 px-1.5 py-0.5 rounded font-mono font-bold uppercase tracking-wider opacity-60 group-hover:opacity-100 transition-opacity flex items-center gap-0.5 shrink-0"><Cpu size={10} /> AI</span>
-                          </li>
-                          <li 
-                            className="p-1.5 rounded-lg bg-white border border-rose-100/50 hover:border-rose-200 cursor-pointer transition-all flex items-center justify-between group shadow-2xs"
-                            onClick={() => handleSymbolClick({ title: 'Tertiary Maraka Lords', subtitle: 'Maraka Evaluation', text: 'Tertiary maraka factors include the 6th house lord of health struggles, or Saturn (Ayush Karaka) associated with Maraka houses.', promptData: { type: 'longevity_item', itemType: 'Tertiary Maraka Lords', value: longevityResult.marakas.tertiary } })}
-                          >
-                            <div>
-                              <strong className="text-slate-800 font-medium">Tertiary (6th/Saturn):</strong> <span className="text-slate-700 ml-1">{longevityResult.marakas.tertiary.join(', ') || 'None'}</span>
-                            </div>
-                            <span className="text-[8px] bg-rose-100 text-rose-800 px-1.5 py-0.5 rounded font-mono font-bold uppercase tracking-wider opacity-60 group-hover:opacity-100 transition-opacity flex items-center gap-0.5 shrink-0"><Cpu size={10} /> AI</span>
-                          </li>
-                        </ul>
-                      </div>
-
-                      <div className="space-y-1 text-left mb-3">
-                        <div className="font-bold text-[9px] uppercase tracking-wide text-emerald-700 font-serif">Ayur Yogas (Vitality Factors):</div>
-                        {longevityResult.ayurYogas.length > 0 ? (
-                          <ul className="space-y-1">
-                            {longevityResult.ayurYogas.map((y, idx) => (
-                              <li 
-                                key={idx} 
-                                className="p-1.5 rounded-lg bg-white border border-emerald-100 hover:border-emerald-300 cursor-pointer transition-all flex items-center justify-between group text-emerald-900 shadow-2xs"
-                                onClick={() => handleSymbolClick({ title: y, subtitle: 'Ayur Yoga', text: 'Classical alignment indicating vitality, longevity, or protective planetary combinations in the birth chart.', promptData: { type: 'longevity_item', itemType: 'Ayur Yoga', value: y } })}
-                              >
-                                <span className="font-medium text-[9.5px]">{y}</span>
-                                <span className="text-[8px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded font-mono font-bold uppercase tracking-wider opacity-60 group-hover:opacity-100 transition-opacity flex items-center gap-0.5 shrink-0"><Cpu size={10} /> AI</span>
-                              </li>
-                            ))}
-                          </ul>
-                        ) : (
-                          <div className="text-[9.5px] text-slate-500 italic pl-1 bg-white p-2 rounded-lg border border-slate-100">No prominent Ayur Yogas detected.</div>
-                        )}
-                      </div>
-
-                      <div className="space-y-1 text-left">
-                        <div className="font-bold text-[9px] uppercase tracking-wide text-red-700 font-serif">Arishta Yogas (Health Stress Points):</div>
-                        {longevityResult.arishtaYogas.length > 0 ? (
-                          <ul className="space-y-1">
-                            {longevityResult.arishtaYogas.map((y, idx) => (
-                              <li 
-                                key={idx} 
-                                className="p-1.5 rounded-lg bg-white border border-red-100 hover:border-red-300 cursor-pointer transition-all flex items-center justify-between group text-red-900 shadow-2xs"
-                                onClick={() => handleSymbolClick({ title: y, subtitle: 'Arishta Yoga', text: 'Chart alignment indicating potential physical vulnerability or periods of health stress that require care.', promptData: { type: 'longevity_item', itemType: 'Arishta Yoga', value: y } })}
-                              >
-                                <span className="font-medium text-[9.5px]">{y}</span>
-                                <span className="text-[8px] bg-red-100 text-red-800 px-1.5 py-0.5 rounded font-mono font-bold uppercase tracking-wider opacity-60 group-hover:opacity-100 transition-opacity flex items-center gap-0.5 shrink-0"><Cpu size={10} /> AI</span>
-                              </li>
-                            ))}
-                          </ul>
-                        ) : (
-                          <div className="text-[9.5px] text-slate-500 italic pl-1 bg-white p-2 rounded-lg border border-slate-100">No prominent Arishta Yogas detected.</div>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Inline AI interpretation text */}
-                    {longevityAiResult && (
-                      <div className="bg-white p-3 rounded-xl border border-rose-100 shadow-sm animate-in fade-in duration-200">
-                        <div className="font-bold text-[9px] uppercase text-indigo-700 mb-1.5 flex items-center gap-1">
-                          <Cpu size={12}/> AI Vitality Guidance:
-                        </div>
-                        <p className="text-[10.5px] text-slate-800 font-serif leading-relaxed italic border-l-2 border-rose-300 pl-2.5">
-                          {longevityAiResult.text}
-                        </p>
-                      </div>
-                    )}
+                  {/* QUICK JUMP BUTTONS */}
+                  <div className="flex justify-between gap-1">
+                    <button onClick={() => { const d = new Date(time); d.setDate(d.getDate() - 1); setTime(d); }} className="flex-1 py-1.5 bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 text-xs font-bold rounded-lg transition-colors">-1D</button>
+                    <button onClick={() => { const d = new Date(time); d.setDate(d.getDate() + 1); setTime(d); }} className="flex-1 py-1.5 bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 text-xs font-bold rounded-lg transition-colors">+1D</button>
+                    <button onClick={() => { const d = new Date(time); d.setMonth(d.getMonth() - 1); setTime(d); }} className="flex-1 py-1.5 bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 text-xs font-bold rounded-lg transition-colors">-1M</button>
+                    <button onClick={() => { const d = new Date(time); d.setMonth(d.getMonth() + 1); setTime(d); }} className="flex-1 py-1.5 bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 text-xs font-bold rounded-lg transition-colors">+1M</button>
+                    <button onClick={() => { const d = new Date(time); d.setFullYear(d.getFullYear() - 1); setTime(d); }} className="flex-1 py-1.5 bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 text-xs font-bold rounded-lg transition-colors">-1Y</button>
+                    <button onClick={() => { const d = new Date(time); d.setFullYear(d.getFullYear() + 1); setTime(d); }} className="flex-1 py-1.5 bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 text-xs font-bold rounded-lg transition-colors">+1Y</button>
                   </div>
-                ) : (
-                  <div className="text-slate-500 italic text-center py-4 bg-white rounded-xl border border-slate-200">Generating longevity calculations...</div>
-                )}
-              </div>
-
-              {/* Sticky bottom button */}
-              <div className="pt-2 border-t border-slate-200 bg-slate-50/50 shrink-0">
-                <button 
-                  type="button"
-                  onClick={handleAskAiLongevity} 
-                  disabled={longevityAiLoading || !longevityResult} 
-                  className="w-full bg-indigo-650 hover:bg-indigo-755 text-white py-2 rounded-lg font-bold text-[10px] flex items-center justify-center gap-1.5 shadow-sm transition-colors disabled:opacity-50 uppercase tracking-wider"
-                >
-                  {longevityAiLoading ? <Loader2 size={12} className="animate-spin"/> : <span>✨</span>}
-                  Get AI Vitality Guidance
-                </button>
-              </div>
+                </div>
+              )}
             </div>
-          )}
-        </aside>
-      </div>
+          </div>
+        </div>
+    </div>
       {popupInfo ? (
         <div className="fixed inset-0 bg-black/50 z-[200] flex items-center justify-center p-4 backdrop-blur-sm" onClick={() => setPopupInfo(null)}>
           <div 
@@ -1621,7 +1178,18 @@ Act as an expert, warm, and highly realized Vedic Astrologer/Guru. Write a 3-4 s
                 <div className="flex flex-col items-center gap-2 text-amber-600 py-4"><Loader2 className="w-6 h-6 animate-spin" /><span className="text-xs font-bold font-serif">Consulting AI...</span></div>
               ) : popupInfo.aiText ? (
                 <div>
-                  <div className="flex items-center gap-1.5 mb-2 text-[10px] uppercase font-bold text-amber-600"><Cpu size={12} /> AI Prediction</div>
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <div className="flex items-center gap-1.5 text-[10px] uppercase font-bold text-amber-600">
+                      <Cpu size={12} /> AI Prediction
+                    </div>
+                    <AiReadingToolbar
+                      text={popupInfo.aiText}
+                      title={`${popupInfo.title || 'Chart Reading'}${popupInfo.subtitle ? ` - ${popupInfo.subtitle}` : ''}`}
+                      profile={profile}
+                      type="general"
+                      compact={true}
+                    />
+                  </div>
                   <p className="text-sm text-slate-800 font-serif leading-relaxed italic border-l-2 border-amber-300 pl-3 max-h-96 overflow-y-auto pr-4">{String(popupInfo.aiText)}</p>
                 </div>
               ) : (

@@ -1,16 +1,29 @@
-# React + Vite
+# VedicAstro Combined
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+VedicAstro is a browser-based astrology application with local profile management, optional personal cloud sync, optional AI-assisted predictions, and optional AstrologyAPI integration for more precise calculation data.
 
-Currently, two official plugins are available:
+## First-time setup
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+When you first open the app, the Profile page displays a setup checklist. You can also open it again from the Profile page using **Show first-time setup guide**.
 
-## React Compiler
+1. **Sign in with Google for personal Firebase storage.** On the Profile page, choose **Sign in with Google** and authorize your Google account. This connects profile syncing to your personal Firebase storage. You can continue using local profiles without signing in.
+2. **Get a Google Gemini API key for AI-assisted predictions.** Create a free key in [Google AI Studio](https://aistudio.google.com/app/apikey). Paid usage may be available by enabling billing in your Google account. In the app, open **API Settings**, paste the key under **Google Gemini API Key**, and save it.
+3. **Get AstrologyAPI credentials for more precise calculations.** Create an account at [AstrologyAPI.com](https://astrologyapi.com/) and obtain your **User ID** and **API Key**. Open **API Settings**, enter both values under **AstrologyAPI.com Credentials**, and save them.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Google sign-in and both API integrations are optional. Without the Gemini key, AI-assisted predictions are unavailable; without AstrologyAPI credentials, calculations use the app's built-in engine. API keys are saved in your browser's local storage.
 
-## Expanding the ESLint configuration
+## Run locally
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+Requirements: Node.js and npm.
+
+```sh
+npm install
+npm run dev
+```
+
+To create and preview a production build:
+
+```sh
+npm run build
+npm run preview
+```

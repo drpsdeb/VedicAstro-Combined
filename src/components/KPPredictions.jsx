@@ -1,12 +1,15 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { calculateKPDasas, getActiveDasaLords } from '../utils/kpDasaEngine.js';
 import { checkTransitTriggers } from '../utils/kpTransit.js';
 import { getHouseSignificators } from '../utils/kpEngine.js';
 import { evaluateEventPromise, KP_EVENT_HOUSES } from '../utils/kpRules.js';
-import { OfflineEphemeris } from '../utils/ephemerisEngine.js';
+import { OfflineEphemeris, getTransitPositions } from '../utils/ephemerisEngine.js';
+import { HelpCircle, X } from 'lucide-react';
 
 export default function KPPredictions({ cusps, planets, profile }) {
   const [selectedEvent, setSelectedEvent] = useState('MARRIAGE');
+  const evaluatorRef = useRef(null);
+  const [showHelpModal, setShowHelpModal] = useState(false);
   
   // Transit evaluator state
   const [transitDate, setTransitDate] = useState(() => {
@@ -51,6 +54,10 @@ export default function KPPredictions({ cusps, planets, profile }) {
   const primaryHouse = eventInfo?.primary ?? 7;
   const supportingHouses = eventInfo?.supporting ?? [];
 
+  const formattedEventName = useMemo(() => {
+    return selectedEvent.replace(/_/g, ' ').toLowerCase().split(' ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+  }, [selectedEvent]);
+
   // Helper: check if a planet is highly favorable or supporting favorable
   const getPlanetFavorability = (planetName) => {
     const isPrimarySignificator = promiseResult.primarySignificators?.includes(planetName);
@@ -67,7 +74,7 @@ export default function KPPredictions({ cusps, planets, profile }) {
   };
 
   // Run transit evaluator for selected date
-  const handleEvaluateTransit = (customDate = null) => {
+  const handleEvaluateTransit = (customDate = null, shouldScroll = false) => {
     const target = customDate || transitDate;
     if (customDate) {
       // Set the input field to match the timeline selection
@@ -82,16 +89,33 @@ export default function KPPredictions({ cusps, planets, profile }) {
         target,
         primaryHouse,
         cusps,
-        OfflineEphemeris,
+        {
+          getTransitPositions,
+          getPositions: OfflineEphemeris.getPositions
+        },
         Number(profile.lat ?? 17.3850),
         Number(profile.lon ?? 78.4867),
         Number(profile.tzone ?? 5.5)
       );
       setEvaluatedTransit(res);
+      if (shouldScroll && evaluatorRef.current) {
+        evaluatorRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
     } catch (e) {
       alert(`Transit evaluation failed: ${e.message}`);
     }
   };
+
+  // Listen for background API updates and re-run transit evaluation if active
+  React.useEffect(() => {
+    const handleUpdate = () => {
+      handleEvaluateTransit();
+    };
+    window.addEventListener('planetary_positions_updated', handleUpdate);
+    return () => {
+      window.removeEventListener('planetary_positions_updated', handleUpdate);
+    };
+  }, [transitDate, primaryHouse, cusps, profile]);
 
   // Toggle Accordion Item
   const toggleExpand = (key) => {
@@ -149,9 +173,19 @@ export default function KPPredictions({ cusps, planets, profile }) {
         {/* Left Side: Select Event & Summary */}
         <div className="lg:col-span-2 bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-5 flex flex-col justify-between">
           <div className="space-y-4">
-            <div>
-              <h3 className="font-serif font-bold text-base text-slate-800">Event Promise & Significators</h3>
-              <p className="text-xs text-slate-500 mt-1">Check event promises and view favorable planets governing timings</p>
+            <div className="flex justify-between items-start gap-4">
+              <div>
+                <h3 className="font-serif font-bold text-base text-slate-800">Event Promise & Significators</h3>
+                <p className="text-xs text-slate-500 mt-1">Check event promises and view favorable planets governing timings</p>
+              </div>
+              <button 
+                onClick={() => setShowHelpModal(true)}
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-100 rounded-xl transition-all shadow-xs shrink-0"
+                title="View Guide"
+              >
+                <HelpCircle size={14} />
+                <span>Guide</span>
+              </button>
             </div>
 
             <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center">
@@ -190,7 +224,7 @@ export default function KPPredictions({ cusps, planets, profile }) {
             <div className="bg-[#fcfcf9] border border-amber-200/40 rounded-xl p-4 space-y-3">
               <span className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Timing Strategy</span>
               <p className="text-xs text-slate-700 leading-relaxed font-serif">
-                Marriage or other promised events manifest during the joint periods (Dasa-Bhukti-Antara) of planets that act as significators of the primary house (<strong className="text-green-800 font-bold">House {primaryHouse}</strong>) and supporting houses (<strong className="text-slate-800 font-bold">Houses {supportingHouses.join(', ')}</strong>).
+                {formattedEventName} or other promised events manifest during the joint periods (Dasa-Bhukti-Antara) of planets that act as significators of the primary house (<strong className="text-green-800 font-bold">House {primaryHouse}</strong>) and supporting houses (<strong className="text-slate-800 font-bold">Houses {supportingHouses.join(', ')}</strong>).
               </p>
               <div className="pt-2 border-t border-slate-100 flex flex-wrap gap-2 items-center">
                 <span className="text-[10px] font-bold text-slate-500">Event is Favorable during:</span>
@@ -215,7 +249,7 @@ export default function KPPredictions({ cusps, planets, profile }) {
         </div>
 
         {/* Right Side: Transit Trigger Evaluator */}
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
+        <div ref={evaluatorRef} className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm space-y-4">
           <div>
             <h3 className="font-serif font-bold text-base text-slate-800">Transit Alignment Evaluator</h3>
             <p className="text-xs text-slate-500 mt-1">Cross-references transiting degrees against Cusp {primaryHouse} lords</p>
@@ -232,7 +266,7 @@ export default function KPPredictions({ cusps, planets, profile }) {
                   className="flex-1 p-2 border border-slate-200 rounded-lg text-sm bg-slate-50 focus:border-green-500 outline-none" 
                 />
                 <button 
-                  onClick={() => handleEvaluateTransit()} 
+                  onClick={() => handleEvaluateTransit(null, true)} 
                   className="px-4 bg-slate-800 hover:bg-slate-900 text-white rounded-lg font-bold text-xs uppercase transition-colors"
                 >
                   Check
@@ -359,7 +393,7 @@ export default function KPPredictions({ cusps, planets, profile }) {
 
                     <div className="flex gap-2 self-end sm:self-center">
                       <button 
-                        onClick={() => handleEvaluateTransit(dasa.start)}
+                        onClick={() => handleEvaluateTransit(dasa.start, true)}
                         className="px-2.5 py-1 text-[10px] font-bold text-slate-600 hover:text-slate-800 bg-white border border-slate-200 rounded-lg shadow-sm hover:bg-slate-50 transition-colors"
                       >
                         Check Transit at Start
@@ -406,7 +440,7 @@ export default function KPPredictions({ cusps, planets, profile }) {
 
                                 <div className="flex gap-1.5">
                                   <button 
-                                    onClick={() => handleEvaluateTransit(bhukti.start)}
+                                    onClick={() => handleEvaluateTransit(bhukti.start, true)}
                                     className="px-2 py-0.5 text-[9px] font-bold text-slate-600 hover:text-slate-800 bg-white border border-slate-200 rounded-md shadow-xs hover:bg-slate-50 transition-colors"
                                   >
                                     Check Transit
@@ -445,7 +479,7 @@ export default function KPPredictions({ cusps, planets, profile }) {
                                             </p>
                                           </div>
                                           <button 
-                                            onClick={() => handleEvaluateTransit(antara.start)}
+                                            onClick={() => handleEvaluateTransit(antara.start, true)}
                                             className="p-1 text-[8px] font-extrabold text-slate-500 hover:text-slate-800 hover:bg-slate-50 rounded border border-slate-100"
                                             title="Evaluate transit triggers at this Antara's start date"
                                           >
@@ -476,6 +510,100 @@ export default function KPPredictions({ cusps, planets, profile }) {
         </div>
 
       </div>
+
+      {/* Guide/Help Modal */}
+      {showHelpModal && (
+        <div className="fixed inset-0 bg-black/60 z-[100] flex items-center justify-center p-4 backdrop-blur-sm" onClick={() => setShowHelpModal(false)}>
+          <div 
+            className="bg-white border-2 border-emerald-600 rounded-2xl p-6 max-w-2xl w-full shadow-2xl relative max-h-[85vh] overflow-y-auto"
+            onClick={e => e.stopPropagation()}
+          >
+            <button 
+              onClick={() => setShowHelpModal(false)} 
+              className="absolute top-4 right-4 text-slate-400 hover:text-red-500 transition-colors"
+              title="Close Guide"
+            >
+              <X size={20} />
+            </button>
+
+            <div className="flex items-center gap-3 mb-5 border-b border-slate-100 pb-4">
+              <div className="p-2 bg-emerald-50 rounded-xl text-emerald-700">
+                <HelpCircle size={24} />
+              </div>
+              <div>
+                <h3 className="font-serif font-bold text-xl text-slate-800 leading-none">Predictions & Transit Guide</h3>
+                <p className="text-xs text-slate-500 mt-1.5 font-sans">Learn how to analyze event promises, timing strategies, and real-time transits</p>
+              </div>
+            </div>
+
+            <div className="space-y-6 text-sm text-slate-650 leading-relaxed font-sans">
+              
+              {/* Section 1 */}
+              <div className="space-y-2">
+                <h4 className="font-serif font-bold text-slate-800 text-base flex items-center gap-2">
+                  <span className="w-1.5 h-6 bg-emerald-500 rounded-full inline-block"></span>
+                  1. Event Promise & Significators
+                </h4>
+                <p>
+                  Before timing an event, we must determine if it is promised in the birth chart.
+                </p>
+                <ul className="list-disc pl-5 space-y-1 bg-slate-50 p-3.5 rounded-xl border border-slate-150 text-slate-700 text-xs">
+                  <li><strong>Target Event Cusp:</strong> Every life event is governed by a primary house cusp (e.g. House 7 for Marriage, House 10 for Career Promotion, House 12 for Foreign Travel).</li>
+                  <li><strong>Cusp Sub-Lord Rule:</strong> Under KP (Krishnamurti Paddhati) rules, the Sub-Lord of the primary cusp is the final decider. If this Sub-Lord signifies either the primary house or any supporting houses, the event is <strong>Promised</strong>.</li>
+                  <li><strong>Timing Strategy:</strong> Shows the relevant houses and highlights which planets act as favorable significators for this specific event.</li>
+                </ul>
+              </div>
+
+              {/* Section 2 */}
+              <div className="space-y-2">
+                <h4 className="font-serif font-bold text-slate-800 text-base flex items-center gap-2">
+                  <span className="w-1.5 h-6 bg-emerald-500 rounded-full inline-block"></span>
+                  2. Transit Alignment Evaluator
+                </h4>
+                <p>
+                  Promised events trigger when transiting key planets touch the sensitive points of the governing house cusp.
+                </p>
+                <ul className="list-disc pl-5 space-y-1 bg-slate-50 p-3.5 rounded-xl border border-slate-150 text-slate-700 text-xs">
+                  <li><strong>Trigger Planets:</strong> The Sun, Jupiter, Saturn, and Mars are the primary planets that trigger event manifestation in transit.</li>
+                  <li><strong>Orb limit:</strong> An active trigger requires a transiting planet to be within a strict <strong>3.33° orb</strong> (exactly 1 Nakshatra Pada) from the natal cusp's longitude.</li>
+                  <li><strong>Lords Match:</strong> The score also checks if the transiting planet's Star Lord or Sub Lord matches the natal cusp's Star/Sub Lord.</li>
+                  <li><strong>Score Interpretation:</strong> A match score of 50% or above indicates an <strong>ACTIVE</strong> transit trigger.</li>
+                </ul>
+              </div>
+
+              {/* Section 3 */}
+              <div className="space-y-2">
+                <h4 className="font-serif font-bold text-slate-800 text-base flex items-center gap-2">
+                  <span className="w-1.5 h-6 bg-emerald-500 rounded-full inline-block"></span>
+                  3. Vimshottari Dasa Timeline
+                </h4>
+                <p>
+                  Browse your 120-year Vimshottari Dasa cycles broken down hierarchically:
+                </p>
+                <ul className="list-disc pl-5 space-y-1 bg-slate-50 p-3.5 rounded-xl border border-slate-150 text-slate-700 text-xs font-mono">
+                  <li>Level 1: Mahadasa (Major period spanning years)</li>
+                  <li>Level 2: Bhukti (Sub-period spanning months)</li>
+                  <li>Level 3: Antara (Sub-sub-period spanning weeks)</li>
+                </ul>
+                <p>
+                  Look for periods highlighted as <strong>Highly Favorable</strong> or <strong>Favorable</strong> where the ruling lords align with the event significators. Use the <strong>"Check Transit"</strong> or <strong>🚀</strong> buttons to immediately evaluate if transits align on the start date of any Dasa, Bhukti, or Antara period.
+                </p>
+              </div>
+
+            </div>
+
+            <div className="mt-6 pt-4 border-t border-slate-100 flex justify-end">
+              <button 
+                onClick={() => setShowHelpModal(false)} 
+                className="px-5 py-2.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl font-bold text-xs uppercase transition-colors shadow-sm"
+              >
+                Got it
+              </button>
+            </div>
+
+          </div>
+        </div>
+      )}
 
     </div>
   );

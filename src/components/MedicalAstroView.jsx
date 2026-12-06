@@ -1,37 +1,28 @@
 import React, { useState, useMemo } from 'react';
 import { 
   Heart, Activity, Shield, Sparkles, ChevronLeft, ChevronRight, 
-  Cpu, Loader2, AlertCircle, AlertTriangle, CheckCircle, Leaf, BookOpen, X 
+  Cpu, Loader2, AlertCircle, AlertTriangle, CheckCircle, Leaf, BookOpen, X, Zap, Wind, Stethoscope, Pill
 } from 'lucide-react';
-import { calculateMedicalAstro, BODY_PARTS_MAPPING, generateWellnessAIPrompt, calculateHealthTriggers } from '../utils/MedicalAstro';
+import { 
+  calculateMedicalAstro, BODY_PARTS_MAPPING, generateWellnessAIPrompt, calculateHealthTriggers,
+  ZODIAC_BODY_MAPPING, PLANET_BODY_MAPPING, calculateAilmentAlignment 
+} from '../utils/MedicalAstro';
 import { getPositionsForProfile, AstroEngine } from '../utils/ephemerisEngine';
-import SearchableDropdown from './SearchableDropdown';
-import PreciseCalculationToggle from './PreciseCalculationToggle';
+import { LongevityEngine } from '../utils/LongevityEngine';
+import PrakritiQuizModal from './PrakritiQuizModal';
+import VitalityQuizModal from './VitalityQuizModal';
+import PhysicalAilmentModal from './PhysicalAilmentModal';
+import AiReadingToolbar from './AiReadingToolbar';
 
 export default function MedicalAstroView({ 
-  savedProfiles, 
-  currentProfileName, 
-  onSelectProfile, 
   profile, 
   geminiKey, 
   astroLevel, 
   language, 
-  onBack 
+  onBack,
+  onSaveProfile,
+  onNavigateToHomeopathy
 }) {
-  const sortedProfiles = useMemo(() => {
-    if (!savedProfiles) return [];
-    return [...savedProfiles]
-      .filter(p => p && p.name)
-      .sort((a, b) => {
-        const nameA = String(a.name).trim().toLowerCase();
-        const nameB = String(b.name).trim().toLowerCase();
-        return nameA.localeCompare(nameB);
-      });
-  }, [savedProfiles]);
-
-  const [selectedProfile, setSelectedProfile] = useState(currentProfileName || sortedProfiles[0]?.name || '');
-  const [searchQuery, setSearchQuery] = useState('');
-
   const [preciseToggle, setPreciseToggle] = useState(() => localStorage.getItem('use_precise_api') === 'true');
   const [calcTrigger, setCalcTrigger] = useState(0);
   React.useEffect(() => {
@@ -50,107 +41,7 @@ export default function MedicalAstroView({
     };
   }, []);
 
-  const [expandedFolders, setExpandedFolders] = useState({
-    Family: true,
-    Friend: true,
-    Patient: true,
-    Facebook: true,
-    Client: true,
-    Other: true
-  });
-
-  const toggleFolder = (key) => {
-    setExpandedFolders(prev => ({ ...prev, [key]: !prev[key] }));
-  };
-
-  const filteredProfiles = useMemo(() => {
-    if (!searchQuery) return sortedProfiles;
-    return sortedProfiles.filter(p => 
-      p.name?.toLowerCase().includes(searchQuery.toLowerCase())
-    );
-  }, [sortedProfiles, searchQuery]);
-
-  const groupedCategories = useMemo(() => {
-    const matchedSet = new Set(filteredProfiles.map(o => o.id));
-    const categoriesList = ["Family", "Friend", "Patient", "Facebook", "Client", "Other"];
-    
-    const catMap = {};
-    categoriesList.forEach(c => { catMap[c] = []; });
-    
-    sortedProfiles.forEach(opt => {
-      const cat = opt.category || "Family";
-      if (!catMap[cat]) {
-        catMap[cat] = [];
-      }
-      catMap[cat].push(opt);
-    });
-
-    const result = [];
-
-    categoriesList.forEach(catName => {
-      const items = catMap[catName];
-      if (!items || items.length === 0) return;
-
-      const headsInCat = items.filter(opt => !opt.familyHeadId || opt.familyHeadId === opt.id);
-      const membersInCat = items.filter(opt => opt.familyHeadId && opt.familyHeadId !== opt.id);
-      
-      const referencedHeadIds = new Set(membersInCat.map(m => m.familyHeadId));
-      const allHeadsMap = new Map();
-      headsInCat.forEach(h => allHeadsMap.set(h.id, h));
-      
-      referencedHeadIds.forEach(headId => {
-        if (!allHeadsMap.has(headId)) {
-          const globalHead = sortedProfiles.find(o => o.id === headId);
-          if (globalHead) {
-            allHeadsMap.set(headId, globalHead);
-          }
-        }
-      });
-      
-      const groups = [];
-      const groupedItemIds = new Set();
-      
-      allHeadsMap.forEach((head, headId) => {
-        const groupMembers = membersInCat.filter(m => m.familyHeadId === headId);
-        if (groupMembers.length > 0) {
-          const headMatches = items.some(opt => opt.id === headId) && matchedSet.has(headId);
-          const matchedMembers = groupMembers.filter(m => matchedSet.has(m.id));
-          
-          if (headMatches || matchedMembers.length > 0) {
-            groups.push({
-              head,
-              showHead: headMatches,
-              members: matchedMembers
-            });
-            if (headMatches) groupedItemIds.add(headId);
-            matchedMembers.forEach(m => groupedItemIds.add(m.id));
-          }
-        }
-      });
-      
-      const standaloneItems = items.filter(opt => matchedSet.has(opt.id) && !groupedItemIds.has(opt.id));
-
-      if (groups.length > 0 || standaloneItems.length > 0) {
-        result.push({
-          categoryName: catName,
-          groups,
-          standaloneItems
-        });
-      }
-    });
-
-    return result;
-  }, [sortedProfiles, filteredProfiles]);
-
-  const activeProfile = useMemo(() => {
-    return sortedProfiles.find(p => p.name === selectedProfile) || profile || sortedProfiles[0];
-  }, [selectedProfile, sortedProfiles, profile]);
-
-  React.useEffect(() => {
-    if (profile?.name) {
-      setSelectedProfile(profile.name);
-    }
-  }, [profile]);
+  const activeProfile = profile;
 
   const [currentStep, setCurrentStep] = useState(1);
   const [selectedBodyPart, setSelectedBodyPart] = useState(1);
@@ -158,6 +49,121 @@ export default function MedicalAstroView({
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState('');
   const [currentDashaLord, setCurrentDashaLord] = useState('Jupiter');
+  const [isQuizOpen, setIsQuizOpen] = useState(false);
+  const [clinicalDosha, setClinicalDosha] = useState(() => profile?.clinicalDosha || null);
+  const [isVitalityQuizOpen, setIsVitalityQuizOpen] = useState(false);
+  const [clinicalVitality, setClinicalVitality] = useState(() => profile?.clinicalVitality || null);
+
+  const [bodyMapMode, setBodyMapMode] = useState('rashis'); // 'houses' | 'rashis' | 'nakshatras' | 'planets'
+  const [isAilmentModalOpen, setIsAilmentModalOpen] = useState(false);
+  const [realPhysicalAilments, setRealPhysicalAilments] = useState(() => profile?.realPhysicalAilments || null);
+
+  React.useEffect(() => {
+    if (profile && profile.clinicalDosha) {
+      setClinicalDosha(profile.clinicalDosha);
+    } else {
+      setClinicalDosha(null);
+    }
+
+    if (profile && profile.clinicalVitality) {
+      setClinicalVitality(profile.clinicalVitality);
+    } else {
+      setClinicalVitality(null);
+    }
+
+    if (profile && profile.realPhysicalAilments) {
+      setRealPhysicalAilments(profile.realPhysicalAilments);
+    } else {
+      setRealPhysicalAilments(null);
+    }
+  }, [profile?.id, profile?.name, profile?.dob, profile?.clinicalDosha, profile?.clinicalVitality, profile?.realPhysicalAilments]);
+
+  const handleAilmentSubmit = async (result) => {
+    setRealPhysicalAilments(result);
+    setIsAilmentModalOpen(false);
+
+    if (profile) {
+      const updatedProfile = {
+        ...profile,
+        realPhysicalAilments: result
+      };
+      if (typeof onSaveProfile === 'function') {
+        await onSaveProfile(updatedProfile);
+      }
+    }
+  };
+
+  const handleResetAilments = async () => {
+    setRealPhysicalAilments(null);
+
+    if (profile) {
+      const updatedProfile = {
+        ...profile,
+        realPhysicalAilments: null
+      };
+      if (typeof onSaveProfile === 'function') {
+        await onSaveProfile(updatedProfile);
+      }
+    }
+  };
+
+  const handleVitalitySubmit = async (result) => {
+    setClinicalVitality(result);
+    setIsVitalityQuizOpen(false);
+
+    if (profile) {
+      const updatedProfile = {
+        ...profile,
+        clinicalVitality: result
+      };
+      if (typeof onSaveProfile === 'function') {
+        await onSaveProfile(updatedProfile);
+      }
+    }
+  };
+
+  const handleResetVitality = async () => {
+    setClinicalVitality(null);
+
+    if (profile) {
+      const updatedProfile = {
+        ...profile,
+        clinicalVitality: null
+      };
+      if (typeof onSaveProfile === 'function') {
+        await onSaveProfile(updatedProfile);
+      }
+    }
+  };
+
+  const handleQuizSubmit = async (result) => {
+    setClinicalDosha(result);
+    setIsQuizOpen(false);
+
+    if (profile) {
+      const updatedProfile = {
+        ...profile,
+        clinicalDosha: result
+      };
+      if (typeof onSaveProfile === 'function') {
+        await onSaveProfile(updatedProfile);
+      }
+    }
+  };
+
+  const handleResetClinical = async () => {
+    setClinicalDosha(null);
+
+    if (profile) {
+      const updatedProfile = {
+        ...profile,
+        clinicalDosha: null
+      };
+      if (typeof onSaveProfile === 'function') {
+        await onSaveProfile(updatedProfile);
+      }
+    }
+  };
 
   const transitPlacements = useMemo(() => {
     return { Saturn: 10 }; // Mock transit: Saturn in Aquarius (10)
@@ -174,6 +180,19 @@ export default function MedicalAstroView({
     if (!coreAstro || !activeProfile) return null;
     return calculateMedicalAstro(coreAstro.planets, coreAstro.lagnaIndex, coreAstro.lagnaDegree);
   }, [coreAstro, activeProfile]);
+
+  const ailmentAlignment = useMemo(() => {
+    if (!medicalData?.vulnerabilities) return null;
+    return calculateAilmentAlignment(medicalData.vulnerabilities, realPhysicalAilments);
+  }, [medicalData?.vulnerabilities, realPhysicalAilments]);
+
+  // 3. Perform Longevity calculations
+  const longevityResult = useMemo(() => {
+    if (!coreAstro || !coreAstro.planets) return null;
+    const functionalRoles = AstroEngine.FUNCTIONAL_ROLES[coreAstro.lagnaIndex] || AstroEngine.FUNCTIONAL_ROLES[0];
+    const chartObj = LongevityEngine.constructChart(coreAstro.planets, coreAstro.lagnaIndex);
+    return LongevityEngine.evaluateLongevity(chartObj, functionalRoles);
+  }, [coreAstro]);
 
   if (!activeProfile || !medicalData) {
     return (
@@ -202,22 +221,50 @@ export default function MedicalAstroView({
 
   // Ask AI Wellness recommendation
   const handleAskAI = async (factor) => {
+    const activeKey = geminiKey || localStorage.getItem('geminiApiKey') || localStorage.getItem('gemini_api_key') || localStorage.getItem('API_KEY') || '';
+    if (!activeKey) {
+      setAiError("Please configure your Gemini API Key in the settings or profile first.");
+      return;
+    }
     setAiLoading(true);
     setAiError('');
     setAiText('');
 
-    let customFactorText = "";
-    if (factor.type === 'dosha') {
-      customFactorText = `Ayur-Dosha Balance: Vata: ${medicalData.dosha.vata}%, Pitta: ${medicalData.dosha.pitta}%, Kapha: ${medicalData.dosha.kapha}%. Dominant: ${medicalData.remedy.type}.`;
-    } else if (factor.type === 'organ') {
-      customFactorText = `Afflicted Organ Region: ${factor.organ} (representing ${factor.part}). Vulnerability Rating: ${factor.score}%. Status: ${factor.status}.`;
-    } else if (factor.type === 'alert') {
-      customFactorText = `Specific Vedic Medical Alert: "${factor.title}". Status Level: ${factor.level}. Details: ${factor.desc}`;
-    } else {
-      customFactorText = `General Vitality (Deha Bala): Rating ${medicalData.vitalityScore}%. Type: ${medicalData.constitutionType}.`;
-    }
+    try {
+      let customFactorText = "";
+      if (factor?.type === 'dosha') {
+        if (clinicalDosha) {
+          customFactorText = `Ayur-Dosha Balance (Clinical Reality Assessment): Vata: ${clinicalDosha.vata}%, Pitta: ${clinicalDosha.pitta}%, Kapha: ${clinicalDosha.kapha}%. Dominant Clinical: ${clinicalDosha.dominant}. (Astrological Blueprint was Vata: ${medicalData?.dosha?.vata || 0}%, Pitta: ${medicalData?.dosha?.pitta || 0}%, Kapha: ${medicalData?.dosha?.kapha || 0}%).`;
+        } else {
+          customFactorText = `Ayur-Dosha Balance (Astrological Blueprint): Vata: ${medicalData?.dosha?.vata || 0}%, Pitta: ${medicalData?.dosha?.pitta || 0}%, Kapha: ${medicalData?.dosha?.kapha || 0}%. Dominant: ${medicalData?.remedy?.type || 'Vata'}.`;
+        }
+      } else if (factor?.type === 'organ') {
+        customFactorText = `Afflicted Organ Region: ${factor.organ || 'Selected Organ'} (representing ${factor.part || 'body region'}). Vulnerability Rating: ${factor.score || 0}%. Status: ${factor.status || 'Active'}.`;
+      } else if (factor?.type === 'alignment') {
+        const confirmedList = Object.values(ailmentAlignment?.houseVerdicts || {})
+          .filter(v => v.status === 'Confirmed')
+          .map(v => `${v.organName} (House ${v.house}): ${v.symptoms.join(', ')}`)
+          .join('; ');
+        const latentList = Object.values(ailmentAlignment?.houseVerdicts || {})
+          .filter(v => v.status === 'Latent')
+          .map(v => `${v.organName} (House ${v.house})`)
+          .join('; ');
 
-    const prompt = `Client Name: ${activeProfile.name}. Ascendant: ${AstroEngine.SIDEREAL_RASIS[medicalData.lagnaIndex || 0]}.
+        customFactorText = `Astrological Vulnerability vs Real Physical Illness Alignment Analysis:
+        - Overall Alignment Rating: ${ailmentAlignment?.alignmentPercentage}%.
+        - Confirmed Active Ailments (Chart Vuln + Physical Symptoms): ${confirmedList || 'None'}.
+        - Latent Astrological Risks (High Chart Vuln, No Symptoms Yet): ${latentList || 'None'}.
+        - Total Logged Physical Symptoms: ${ailmentAlignment?.summaryStats?.totalLoggedSymptoms || 0}.`;
+      } else if (factor?.type === 'alert') {
+        customFactorText = `Specific Vedic Medical Alert: "${factor.title || 'Alert'}". Status Level: ${factor.level || 'Moderate'}. Details: ${factor.desc || ''}`;
+      } else {
+        customFactorText = `General Vitality (Deha Bala): Rating ${medicalData?.vitalityScore || 50}%. Type: ${medicalData?.constitutionType || 'Normal'}.`;
+      }
+
+      const clientName = activeProfile?.name || profile?.name || 'User';
+      const lagnaName = AstroEngine.SIDEREAL_RASIS[medicalData?.lagnaIndex || coreAstro?.lagnaIndex || 0] || 'Aries';
+
+      const prompt = `Client Name: ${clientName}. Ascendant: ${lagnaName}.
 Analyze the following Medical Astrology detail in their chart:
 - ${customFactorText}
 
@@ -226,8 +273,7 @@ Act as an expert, warm, and highly practical Vedic Astrologer & Ayurvedic Adviso
 2. Safe preventative Upayas (mindset shifts, breathing exercises, light remedies).
 Strictly state that this is for wellness support and avoid prescribing medical treatments or predicting critical diagnoses.`;
 
-    try {
-      const response = await AstroEngine.callGemini(prompt, geminiKey, astroLevel, language);
+      const response = await AstroEngine.callGemini(prompt, activeKey, astroLevel, language);
       if (response.error) {
         setAiError(response.error);
       } else {
@@ -241,31 +287,44 @@ Strictly state that this is for wellness support and avoid prescribing medical t
   };
 
   const handleGenerateWellnessGuide = async () => {
-    if (!geminiKey) {
-      setAiError("Please configure your Gemini API Key in the settings first.");
+    const activeKey = geminiKey || localStorage.getItem('geminiApiKey') || localStorage.getItem('gemini_api_key') || localStorage.getItem('API_KEY') || '';
+    if (!activeKey) {
+      setAiError("Please configure your Gemini API Key in the settings or profile first.");
       return;
     }
     setAiLoading(true);
     setAiError('');
     setAiText('');
 
+    const effectiveDosha = clinicalDosha
+      ? {
+          vata: clinicalDosha.vata,
+          pitta: clinicalDosha.pitta,
+          kapha: clinicalDosha.kapha,
+          dominant: clinicalDosha.dominant
+        }
+      : {
+          vata: medicalData.dosha.vata,
+          pitta: medicalData.dosha.pitta,
+          kapha: medicalData.dosha.kapha,
+          dominant: medicalData.dosha.dominant
+        };
+
     const healthState = {
-      dehaBala: medicalData.vitalityScore,
-      doshas: {
-        vata: medicalData.dosha.vata,
-        pitta: medicalData.dosha.pitta,
-        kapha: medicalData.dosha.kapha
-      },
+      dehaBala: clinicalVitality ? clinicalVitality.overallScore : medicalData.vitalityScore,
+      doshas: effectiveDosha,
       activeVulnerabilities: Object.entries(medicalData.vulnerabilities)
         .filter(([_, v]) => v.score > 65)
         .map(([_, v]) => v.organ),
-      lagnaSign: AstroEngine.SIDEREAL_RASIS[coreAstro.lagnaIndex || 0] || 'Aries'
+      lagnaSign: AstroEngine.SIDEREAL_RASIS[coreAstro.lagnaIndex || 0] || 'Aries',
+      isClinical: !!clinicalDosha,
+      clinicalVitality
     };
 
     const prompt = generateWellnessAIPrompt(healthState);
 
     try {
-      const response = await AstroEngine.callGemini(prompt, geminiKey, astroLevel, language);
+      const response = await AstroEngine.callGemini(prompt, activeKey, astroLevel, language);
       if (response.error) {
         setAiError(response.error);
       } else {
@@ -289,178 +348,11 @@ Strictly state that this is for wellness support and avoid prescribing medical t
         </div>
       </div>
 
-      <div className="flex flex-col lg:flex-row gap-6">
-        
-        {/* Profile Sidebar */}
-        <aside className="w-full lg:w-[250px] shrink-0 bg-white border border-slate-200 rounded-2xl p-4 flex flex-col gap-3 shadow-sm">
-          <div className="border-b border-amber-900/20 pb-2 mb-1">
-            <h4 className="text-xs font-black uppercase tracking-wider text-amber-700 font-serif">
-              Patient Profiles
-            </h4>
-            <p className="text-[9px] text-amber-800/85">Select active chart for diagnostics</p>
-          </div>
-
-          <div className="relative flex items-center">
-            <input
-              type="text"
-              placeholder="🔍 Search profiles..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:border-amber-500 focus:ring-1 focus:ring-amber-500 outline-none transition-all text-slate-800 placeholder-slate-400"
-              onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
-            />
-            {searchQuery && (
-              <button 
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 text-amber-700 hover:text-amber-500 focus:outline-none"
-              >
-                <X size={12} />
-              </button>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Sparkles size={13} className="text-amber-500 shrink-0" />
-            <SearchableDropdown
-              options={sortedProfiles}
-              value={sortedProfiles.find(p => p.name === selectedProfile)?.id}
-              onChange={id => {
-                const found = sortedProfiles.find(p => p.id === id);
-                if (found) {
-                  setSelectedProfile(found.name);
-                  if (onSelectProfile) onSelectProfile(found);
-                }
-              }}
-              placeholder="Select Profile"
-              className="flex-1 min-w-0"
-              buttonClassName="w-full bg-slate-50 border border-slate-200 text-slate-800 hover:bg-slate-100 text-xs font-bold font-serif py-1.5 px-2.5 rounded-lg text-left"
-              groupByCategory={true}
-            />
-          </div>
-
-          {/* Directory List */}
-          <div className="flex-1 min-h-0 overflow-y-auto space-y-2 border-t border-amber-950/20 pt-2.5 max-h-[300px] lg:max-h-[500px] scrollbar-thin scrollbar-thumb-amber-900/30">
-            {filteredProfiles.length > 0 ? (
-              groupedCategories.map((catGroup) => {
-                const isCatExpanded = expandedFolders[catGroup.categoryName] !== false;
-                return (
-                  <div key={catGroup.categoryName} className="space-y-1">
-                    <button
-                      type="button"
-                      onClick={() => toggleFolder(catGroup.categoryName)}
-                      className="w-full px-2 py-1 text-[9px] uppercase font-extrabold tracking-wider bg-slate-100 hover:bg-slate-200 rounded-lg flex items-center justify-between text-left font-serif text-slate-800 border border-slate-200 transition-colors"
-                    >
-                      <span className="flex items-center gap-1">
-                        <span>{isCatExpanded ? '📂' : '📁'}</span>
-                        {catGroup.categoryName}
-                      </span>
-                      <span className="text-[7px] text-amber-600 opacity-80">{isCatExpanded ? '▼' : '▶'}</span>
-                    </button>
-                    
-                    {isCatExpanded && (
-                      <div className="pl-1.5 space-y-1.5 border-l border-amber-900/20 ml-1">
-                        {catGroup.groups.map((fam) => {
-                          const famKey = `family_${fam.head.id}`;
-                          const isFamExpanded = expandedFolders[famKey] !== false;
-                          return (
-                            <div key={fam.head.id} className="space-y-0.5">
-                              <button
-                                type="button"
-                                onClick={() => toggleFolder(famKey)}
-                                className="w-full px-1.5 py-0.5 text-[8.5px] font-bold text-slate-800 hover:text-slate-900 bg-slate-50 hover:bg-slate-100 rounded flex items-center justify-between text-left transition-colors border border-slate-200"
-                              >
-                                <span className="flex items-center gap-1">
-                                  <span>👨‍👩‍👧‍👦</span>
-                                  {fam.head.name}'s Group
-                                </span>
-                                <span className="text-[6.5px] text-amber-600 opacity-80">{isFamExpanded ? '▼' : '▶'}</span>
-                              </button>
-                              
-                              {isFamExpanded && (
-                                <div className="pl-2 border-l border-amber-900/20 ml-1 space-y-0.5">
-                                  {fam.showHead && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setSelectedProfile(fam.head.name);
-                                        if (onSelectProfile) onSelectProfile(fam.head);
-                                      }}
-                                      className={`w-full text-left px-2 py-1 text-xs font-serif truncate rounded-md block transition ${
-                                        fam.head.name === selectedProfile 
-                                          ? 'bg-amber-600 text-white font-bold shadow-sm' 
-                                          : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
-                                      }`}
-                                    >
-                                      {fam.head.name} (Self)
-                                    </button>
-                                  )}
-                                  {fam.members.map((m) => {
-                                    const isActive = m.name === selectedProfile;
-                                    return (
-                                      <button
-                                        type="button"
-                                        key={m.id}
-                                        onClick={() => {
-                                          setSelectedProfile(m.name);
-                                          if (onSelectProfile) onSelectProfile(m);
-                                        }}
-                                        className={`w-full text-left px-2 py-1 text-xs font-serif truncate rounded-md block transition ${
-                                          isActive 
-                                            ? 'bg-amber-600 text-white font-bold shadow-sm' 
-                                            : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
-                                        }`}
-                                      >
-                                        ├─ {m.name} {m.relationship ? `(${m.relationship})` : ''}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-
-                        {catGroup.standaloneItems.map((p) => {
-                          const isActive = p.name === selectedProfile;
-                          return (
-                            <button
-                              key={p.id}
-                              type="button"
-                              onClick={() => {
-                                setSelectedProfile(p.name);
-                                if (onSelectProfile) onSelectProfile(p);
-                              }}
-                              className={`w-full text-left px-2 py-1 text-xs font-serif truncate rounded-md block transition ${
-                                isActive 
-                                  ? 'bg-amber-600 text-white font-bold shadow-sm' 
-                                  : 'text-slate-700 hover:bg-slate-100 hover:text-slate-900'
-                              }`}
-                            >
-                              {p.name}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              })
-            ) : (
-              <div className="text-center text-[10px] text-slate-500 py-3 font-serif">No profiles found</div>
-            )}
-          </div>
-        </aside>
-
-        {/* Main Content Area */}
-        <div className="flex-1 min-w-0">
+      <div className="w-full min-w-0">
           
           {/* Stepper Navigation header */}
           <div className="flex flex-col xl:flex-row items-center justify-between border-b border-amber-900/20 pb-4 mb-6 gap-4">
             <div className="flex items-center gap-2">
-              <button onClick={onBack} className="p-1.5 hover:bg-slate-200 rounded text-slate-600 transition-colors mr-1" title="Back to Dashboard">
-                <ChevronLeft size={18} />
-              </button>
               <div className="w-9 h-9 rounded-full bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-600 shrink-0">
                 <Heart size={20} className="animate-pulse" />
               </div>
@@ -475,8 +367,20 @@ Strictly state that this is for wellness support and avoid prescribing medical t
             </div>
 
             <div className="flex flex-wrap items-center gap-4">
-              <PreciseCalculationToggle />
               
+              {/* Astro-Homeopathy Cross-Link */}
+              {onNavigateToHomeopathy && (
+                <button
+                  type="button"
+                  onClick={onNavigateToHomeopathy}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white shadow-sm transition-all"
+                  title="Open Astro-Homeopathy & Constitutional Simillimum"
+                >
+                  <Pill size={14} />
+                  <span>Astro-Homeopathy</span>
+                </button>
+              )}
+
               {/* Stepper Dots */}
               <div className="flex items-center gap-1.5 bg-slate-100 p-1.5 rounded-full border border-slate-200 text-xs">
                 {steps.map(step => (
@@ -515,48 +419,156 @@ Strictly state that this is for wellness support and avoid prescribing medical t
             {/* STEP 1: DEHA BALA (VITALITY) */}
             {currentStep === 1 && (
               <div className="space-y-6 mt-4">
-                <div className="flex flex-col md:flex-row items-center gap-6 bg-slate-50 p-5 rounded-2xl border border-slate-200">
-                  
-                  {/* Circular Gauge */}
-                  <div className="relative w-36 h-36 flex items-center justify-center shrink-0">
-                    <svg className="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
-                      <circle cx="50" cy="50" r="42" stroke="rgba(245, 158, 11, 0.15)" strokeWidth="6" fill="transparent" />
-                      <circle 
-                        cx="50" 
-                        cy="50" 
-                        r="42" 
-                        stroke="#f59e0b" 
-                        strokeWidth="6" 
-                        fill="transparent" 
-                        strokeDasharray={2 * Math.PI * 42}
-                        strokeDashoffset={2 * Math.PI * 42 * (1 - medicalData.vitalityScore / 100)}
-                        strokeLinecap="round"
-                        className="transition-all duration-1000"
-                      />
-                    </svg>
-                    <div className="absolute flex flex-col items-center justify-center text-center">
-                      <span className="text-2xl font-black font-mono text-amber-600">
-                        {medicalData.vitalityScore}%
-                      </span>
-                      <span className="text-[8px] uppercase tracking-wider text-amber-800 font-extrabold">Deha Bala</span>
+
+                {/* Header & Vitality Quiz Callout */}
+                <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-amber-900/10 pb-3">
+                    <div>
+                      <h4 className="text-sm font-bold text-amber-900 font-serif">
+                        Deha Bala & Subtle Vitality Energies (ओजस, तेजस, प्राण)
+                      </h4>
+                      <p className="text-[11px] text-slate-500 font-medium">
+                        Compare astrological Lagna Lord strength with actual physical Ojas, Tejas & Prana.
+                      </p>
                     </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsVitalityQuizOpen(true)}
+                      className="px-3.5 py-2 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-800 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition shrink-0"
+                    >
+                      <Sparkles size={14} className="text-amber-200 animate-pulse" />
+                      {clinicalVitality ? `Retake Vitality Test (${clinicalVitality.overallScore}%)` : "Take Clinical Vitality (Ojas/Tejas/Prana) Test"}
+                    </button>
                   </div>
-                  
-                  <div>
-                    <h4 className="text-amber-900 font-bold text-sm mb-1.5 flex items-center gap-1.5">
-                      <Shield size={16} className="text-amber-500" />
-                      Vitality Constitution Profile
-                    </h4>
-                    <p className="text-xs text-amber-800 font-medium italic mb-2">
-                      "{medicalData.constitutionType}"
-                    </p>
-                    <p className="text-[11.5px] leading-relaxed text-slate-700">
-                      Vedic constitution strength (Deha Bala) assesses the dignity of the Ascendant Lord (<span className="text-amber-700 font-bold">{medicalData.lagnaLordName}</span>) and its house placement. A strong Lord safeguards the physical body from transiting malefic attacks, while a weaker Lord signals a delicate energy shield that requires defensive dietary and daily wellness routines.
-                    </p>
+
+                  {/* Comparative Cards Grid */}
+                  <div className={`grid grid-cols-1 ${clinicalVitality ? 'md:grid-cols-2' : ''} gap-4`}>
+
+                    {/* Astrological Deha Bala Blueprint */}
+                    <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-4">
+                      <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                        <span className="text-xs font-extrabold text-amber-900 font-serif flex items-center gap-1">
+                          <Shield size={14} className="text-amber-600" />
+                          Astrological Deha Bala
+                        </span>
+                        <span className="text-[9.5px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">
+                          Planetary Calculation
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-4">
+                        <div className="relative w-24 h-24 flex items-center justify-center shrink-0">
+                          <svg className="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
+                            <circle cx="50" cy="50" r="42" stroke="rgba(245, 158, 11, 0.15)" strokeWidth="7" fill="transparent" />
+                            <circle 
+                              cx="50" cy="50" r="42" 
+                              stroke="#f59e0b" strokeWidth="7" fill="transparent" 
+                              strokeDasharray={2 * Math.PI * 42}
+                              strokeDashoffset={2 * Math.PI * 42 * (1 - medicalData.vitalityScore / 100)}
+                              strokeLinecap="round"
+                              className="transition-all duration-1000"
+                            />
+                          </svg>
+                          <div className="absolute flex flex-col items-center justify-center text-center">
+                            <span className="text-lg font-black font-mono text-amber-600">{medicalData.vitalityScore}%</span>
+                            <span className="text-[7px] uppercase tracking-wider text-amber-800 font-extrabold">Astro Bala</span>
+                          </div>
+                        </div>
+
+                        <div>
+                          <p className="text-xs text-amber-900 font-bold italic mb-1">
+                            "{medicalData.constitutionType}"
+                          </p>
+                          <p className="text-[10.5px] text-slate-600 leading-snug">
+                            Ascendant Lord (<strong className="text-amber-800">{medicalData.lagnaLordName}</strong>) in House {((coreAstro.planets.find(p=>p.planet===medicalData.lagnaLordName)?.rasiIndex - coreAstro.lagnaIndex + 12) % 12) + 1}.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Clinical Vitality Reality (Ojas, Tejas, Prana) - if available */}
+                    {clinicalVitality && (
+                      <div className="bg-emerald-50/40 p-4 rounded-xl border border-emerald-200 shadow-sm space-y-3 animate-in fade-in duration-300">
+                        <div className="flex items-center justify-between border-b border-emerald-200/60 pb-2">
+                          <span className="text-xs font-extrabold text-emerald-900 font-serif flex items-center gap-1">
+                            <CheckCircle size={14} className="text-emerald-600" />
+                            Clinical Vitality (Subtle Energies)
+                          </span>
+                          <span className="text-[9.5px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300">
+                            {clinicalVitality.overallScore}% Overall
+                          </span>
+                        </div>
+
+                        {/* Ojas Bar */}
+                        <div>
+                          <div className="flex justify-between text-[11px] font-bold mb-1">
+                            <span className="text-amber-800 flex items-center gap-1"><Shield size={11} /> Ojas (Immunity & Stamina)</span>
+                            <span className="font-mono text-amber-700">{clinicalVitality.ojasScore}%</span>
+                          </div>
+                          <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
+                            <div className="bg-amber-500 h-full rounded-full transition-all duration-500" style={{ width: `${clinicalVitality.ojasScore}%` }}></div>
+                          </div>
+                        </div>
+
+                        {/* Tejas Bar */}
+                        <div>
+                          <div className="flex justify-between text-[11px] font-bold mb-1">
+                            <span className="text-red-800 flex items-center gap-1"><Zap size={11} /> Tejas (Agni & Focus)</span>
+                            <span className="font-mono text-red-700">{clinicalVitality.tejasScore}%</span>
+                          </div>
+                          <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
+                            <div className="bg-red-500 h-full rounded-full transition-all duration-500" style={{ width: `${clinicalVitality.tejasScore}%` }}></div>
+                          </div>
+                        </div>
+
+                        {/* Prana Bar */}
+                        <div>
+                          <div className="flex justify-between text-[11px] font-bold mb-1">
+                            <span className="text-sky-800 flex items-center gap-1"><Wind size={11} /> Prana (Breath & Mind)</span>
+                            <span className="font-mono text-sky-700">{clinicalVitality.pranaScore}%</span>
+                          </div>
+                          <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
+                            <div className="bg-sky-500 h-full rounded-full transition-all duration-500" style={{ width: `${clinicalVitality.pranaScore}%` }}></div>
+                          </div>
+                        </div>
+
+                        <div className="text-[10px] text-emerald-900 pt-1 font-medium flex items-center justify-between border-t border-emerald-200/60">
+                          <span>Clinical Status:</span>
+                          <strong className="text-emerald-800">{clinicalVitality.constitutionType}</strong>
+                        </div>
+                      </div>
+                    )}
+
                   </div>
+
+                  {!clinicalVitality && (
+                    <div className="bg-amber-50/80 border border-amber-200/70 p-3 rounded-xl text-[11px] leading-relaxed text-amber-900 flex items-start gap-2">
+                      <Sparkles size={15} className="text-amber-600 shrink-0 mt-0.5" />
+                      <div>
+                        <strong>Calibrate Immunity & Subtle Energies:</strong> Click <span className="font-bold text-amber-800">"Take Clinical Vitality (Ojas/Tejas/Prana) Test"</span> to evaluate your active Ojas (immunity), Tejas (metabolic fire), and Prana (breath/life force) and customize your AI recommendations.
+                      </div>
+                    </div>
+                  )}
+
+                  {clinicalVitality && (
+                    <div className="flex items-center justify-between text-[10.5px] text-emerald-800 bg-emerald-50 border border-emerald-200 p-2.5 rounded-xl">
+                      <div className="flex items-center gap-1.5 font-bold">
+                        <CheckCircle size={14} className="text-emerald-600 shrink-0" />
+                        AI Wellness Prompt is now prioritizing your <span className="underline">{clinicalVitality.overallScore}% Clinical Vitality</span> (Ojas/Tejas/Prana).
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleResetVitality}
+                        className="text-[10px] text-slate-500 hover:text-red-600 font-medium underline transition ml-2 shrink-0"
+                      >
+                        Reset to Astrological Only
+                      </button>
+                    </div>
+                  )}
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
                   <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm">
                     <div className="font-bold text-slate-800 mb-1 border-b border-slate-100 pb-0.5">Lagna Strength Details:</div>
                     <ul className="space-y-1 text-slate-600">
@@ -570,10 +582,66 @@ Strictly state that this is for wellness support and avoid prescribing medical t
                     <ul className="space-y-1 text-slate-600">
                       <li>• Benefics in 1st House: {medicalData.vulnerabilities[1].beneficCount}</li>
                       <li>• Malefics in 1st House: {medicalData.vulnerabilities[1].maleficCount}</li>
-                      <li>• Lord Combustion Status: {coreAstro.planets.find(p=>p.planet===medicalData.lagnaLordName)?.isCombust ? 'Combust (Weak)' : 'Normal (Shielded)'}</li>
+                      <li>
+                        • Lord Combustion Status: {medicalData.isLagnaLordCombust 
+                          ? <span className="text-red-600 font-bold">Combust (-12% Deha Bala)</span> 
+                          : <span className="text-emerald-700 font-bold">Normal (Shielded)</span>}
+                      </li>
                     </ul>
                   </div>
+                  {longevityResult && (
+                    <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm animate-in fade-in duration-300">
+                      <div className="font-bold text-slate-800 mb-1 border-b border-slate-100 pb-0.5">Longevity & Vitality Analysis:</div>
+                      <ul className="space-y-1.5 text-slate-600">
+                        <li>
+                          <span className="font-medium text-slate-500">Ayur Factors:</span>
+                          <div className="text-[10.5px] leading-snug font-bold text-emerald-700 mt-0.5">
+                            {longevityResult.ayurYogas.length > 0 ? longevityResult.ayurYogas.map(y => y.split(':')[0]).join(', ') : 'None'}
+                          </div>
+                        </li>
+                        <li>
+                          <span className="font-medium text-slate-500">Challenges:</span>
+                          <div className="text-[10.5px] leading-snug font-bold text-red-600 mt-0.5">
+                            {longevityResult.arishtaYogas.length > 0 ? longevityResult.arishtaYogas.map(y => y.split(':')[0]).join(', ') : 'None'}
+                          </div>
+                        </li>
+                        <li className="pt-0.5">
+                          <span className="font-medium text-slate-500">Maraka / Badhaka:</span>
+                          <div className="text-[10.5px] font-bold text-slate-800 mt-0.5">
+                            M: {longevityResult.marakas.primary.join(', ') || 'None'} • B: {longevityResult.marakas.badhakas.join(', ') || 'None'}
+                          </div>
+                        </li>
+                      </ul>
+                    </div>
+                  )}
                 </div>
+
+                {/* Score Breakdown Drawer */}
+                {medicalData.vitalityFactors && medicalData.vitalityFactors.length > 0 && (
+                  <details className="bg-amber-50/50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900 shadow-sm">
+                    <summary className="font-bold cursor-pointer flex items-center justify-between outline-none select-none">
+                      <span className="flex items-center gap-1.5 font-serif text-amber-950">
+                        <Activity size={14} className="text-amber-600" />
+                        Mathematical Deha Bala Score Calculation ({medicalData.vitalityScore}%)
+                      </span>
+                      <span className="text-[10px] text-amber-700 underline font-sans font-medium">Click to inspect breakdown</span>
+                    </summary>
+                    <div className="mt-2.5 space-y-1.5 border-t border-amber-200/60 pt-2">
+                      {medicalData.vitalityFactors.map((item, idx) => (
+                        <div key={idx} className="flex items-center justify-between font-mono text-[11px] bg-white/80 px-3 py-1 rounded border border-amber-100">
+                          <span className="font-sans text-slate-700">{item.factor}</span>
+                          <span className={`font-bold ${item.type === 'positive' ? 'text-emerald-600' : item.type === 'negative' ? 'text-red-600' : 'text-slate-600'}`}>
+                            {item.points}
+                          </span>
+                        </div>
+                      ))}
+                      <div className="flex items-center justify-between font-bold border-t border-amber-200 pt-1.5 text-amber-950 font-serif">
+                        <span>Final Calculated Deha Bala:</span>
+                        <span className="font-mono text-amber-700 text-xs font-black">{medicalData.vitalityScore}%</span>
+                      </div>
+                    </div>
+                  </details>
+                )}
               </div>
             )}
 
@@ -581,268 +649,570 @@ Strictly state that this is for wellness support and avoid prescribing medical t
             {currentStep === 2 && (
               <div className="space-y-6 mt-4">
                 
-                {/* Horizontal Progress Bars */}
-                <div className="space-y-3.5 bg-slate-50 p-5 rounded-2xl border border-slate-200">
-                  <h4 className="text-sm font-bold text-amber-900 font-serif border-b border-amber-900/10 pb-1 mb-3">
-                    Tri-Dosha Element Percentage (त्रि-दोष संतुलन)
-                  </h4>
-                  
-                  {/* Vata Bar */}
-                  <div>
-                    <div className="flex justify-between text-xs font-bold mb-1">
-                      <span className="text-sky-700">Vata (वात) - Air/Wind</span>
-                      <span className="text-sky-700 font-mono">{medicalData.dosha.vata}%</span>
+                {/* Header & Quiz Trigger Callout */}
+                <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-amber-900/10 pb-3 mb-4">
+                    <div>
+                      <h4 className="text-sm font-bold text-amber-900 font-serif">
+                        Tri-Dosha Element Percentage (त्रि-दोष संतुलन)
+                      </h4>
+                      <p className="text-[11px] text-slate-500 font-medium">
+                        Compare cosmic planetary matrix with physical reality assessment.
+                      </p>
                     </div>
-                    <div className="w-full bg-slate-200 h-2.5 rounded-full overflow-hidden">
-                      <div className="bg-sky-500 h-full rounded-full transition-all duration-500" style={{ width: `${medicalData.dosha.vata}%` }}></div>
-                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsQuizOpen(true)}
+                      className="px-3.5 py-2 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-800 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition shrink-0"
+                    >
+                      <Sparkles size={14} className="text-amber-200 animate-pulse" />
+                      {clinicalDosha ? `Retake 30-Point Test (${clinicalDosha.totalAnswered || 0}/30)` : "Take 30-Point Clinical Prakriti Test"}
+                    </button>
                   </div>
-                  
-                  {/* Pitta Bar */}
-                  <div>
-                    <div className="flex justify-between text-xs font-bold mb-1">
-                      <span className="text-red-700">Pitta (पित्त) - Fire/Bile</span>
-                      <span className="text-red-700 font-mono">{medicalData.dosha.pitta}%</span>
+
+                  {/* Comparative Cards Container */}
+                  <div className={`grid grid-cols-1 ${clinicalDosha ? 'md:grid-cols-2' : ''} gap-4`}>
+                    
+                    {/* Astrological Blueprint */}
+                    <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3">
+                      <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                        <span className="text-xs font-extrabold text-amber-900 font-serif flex items-center gap-1">
+                          <Activity size={14} className="text-amber-600" />
+                          Astrological Blueprint
+                        </span>
+                        <span className="text-[9.5px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200">
+                          Planetary Calculation
+                        </span>
+                      </div>
+
+                      {/* Vata Bar */}
+                      <div>
+                        <div className="flex justify-between text-xs font-bold mb-1">
+                          <span className="text-sky-700">Vata (वात) - Air/Wind</span>
+                          <span className="text-sky-700 font-mono">{medicalData.dosha.vata}%</span>
+                        </div>
+                        <div className="w-full bg-slate-200 h-2.5 rounded-full overflow-hidden">
+                          <div className="bg-sky-500 h-full rounded-full transition-all duration-500" style={{ width: `${medicalData.dosha.vata}%` }}></div>
+                        </div>
+                      </div>
+                      
+                      {/* Pitta Bar */}
+                      <div>
+                        <div className="flex justify-between text-xs font-bold mb-1">
+                          <span className="text-red-700">Pitta (पित्त) - Fire/Bile</span>
+                          <span className="text-red-700 font-mono">{medicalData.dosha.pitta}%</span>
+                        </div>
+                        <div className="w-full bg-slate-200 h-2.5 rounded-full overflow-hidden">
+                          <div className="bg-red-500 h-full rounded-full transition-all duration-500" style={{ width: `${medicalData.dosha.pitta}%` }}></div>
+                        </div>
+                      </div>
+                      
+                      {/* Kapha Bar */}
+                      <div>
+                        <div className="flex justify-between text-xs font-bold mb-1">
+                          <span className="text-emerald-700">Kapha (कफ) - Water/Mucus</span>
+                          <span className="text-emerald-700 font-mono">{medicalData.dosha.kapha}%</span>
+                        </div>
+                        <div className="w-full bg-slate-200 h-2.5 rounded-full overflow-hidden">
+                          <div className="bg-emerald-500 h-full rounded-full transition-all duration-500" style={{ width: `${medicalData.dosha.kapha}%` }}></div>
+                        </div>
+                      </div>
+
+                      <div className="text-[10.5px] text-slate-500 pt-1 font-medium italic border-t border-slate-100 flex items-center justify-between">
+                        <span>Dominant Signature:</span>
+                        <strong className="text-amber-800 capitalize font-bold">{medicalData.dosha.dominant}</strong>
+                      </div>
                     </div>
-                    <div className="w-full bg-slate-200 h-2.5 rounded-full overflow-hidden">
-                      <div className="bg-red-500 h-full rounded-full transition-all duration-500" style={{ width: `${medicalData.dosha.pitta}%` }}></div>
-                    </div>
+
+                    {/* Clinical Reality (Prakriti) - if available */}
+                    {clinicalDosha && (
+                      <div className="bg-emerald-50/40 p-4 rounded-xl border border-emerald-200 shadow-sm space-y-3 animate-in fade-in duration-300">
+                        <div className="flex items-center justify-between border-b border-emerald-200/60 pb-2">
+                          <span className="text-xs font-extrabold text-emerald-900 font-serif flex items-center gap-1">
+                            <CheckCircle size={14} className="text-emerald-600" />
+                            Clinical Reality (Prakriti)
+                          </span>
+                          <span className="text-[9.5px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-300">
+                            {clinicalDosha.totalAnswered ? `${clinicalDosha.totalAnswered}/30 Indicators Assessed` : 'User Quiz Result'}
+                          </span>
+                        </div>
+
+                        {/* Vata Bar */}
+                        <div>
+                          <div className="flex justify-between text-xs font-bold mb-1">
+                            <span className="text-sky-700">Vata (वात)</span>
+                            <span className="text-sky-700 font-mono">{clinicalDosha.vata}%</span>
+                          </div>
+                          <div className="w-full bg-slate-200 h-2.5 rounded-full overflow-hidden">
+                            <div className="bg-sky-500 h-full rounded-full transition-all duration-500" style={{ width: `${clinicalDosha.vata}%` }}></div>
+                          </div>
+                        </div>
+                        
+                        {/* Pitta Bar */}
+                        <div>
+                          <div className="flex justify-between text-xs font-bold mb-1">
+                            <span className="text-red-700">Pitta (पित्त)</span>
+                            <span className="text-red-700 font-mono">{clinicalDosha.pitta}%</span>
+                          </div>
+                          <div className="w-full bg-slate-200 h-2.5 rounded-full overflow-hidden">
+                            <div className="bg-red-500 h-full rounded-full transition-all duration-500" style={{ width: `${clinicalDosha.pitta}%` }}></div>
+                          </div>
+                        </div>
+                        
+                        {/* Kapha Bar */}
+                        <div>
+                          <div className="flex justify-between text-xs font-bold mb-1">
+                            <span className="text-emerald-700">Kapha (कफ)</span>
+                            <span className="text-emerald-700 font-mono">{clinicalDosha.kapha}%</span>
+                          </div>
+                          <div className="w-full bg-slate-200 h-2.5 rounded-full overflow-hidden">
+                            <div className="bg-emerald-500 h-full rounded-full transition-all duration-500" style={{ width: `${clinicalDosha.kapha}%` }}></div>
+                          </div>
+                        </div>
+
+                        <div className="text-[10.5px] text-emerald-900 pt-1 font-medium flex items-center justify-between border-t border-emerald-200/60">
+                          <span>Dominant Reality:</span>
+                          <strong className="text-emerald-800 capitalize font-bold">{clinicalDosha.dominant}</strong>
+                        </div>
+                      </div>
+                    )}
+
                   </div>
-                  
-                  {/* Kapha Bar */}
-                  <div>
-                    <div className="flex justify-between text-xs font-bold mb-1">
-                      <span className="text-emerald-700">Kapha (कफ) - Water/Mucus</span>
-                      <span className="text-emerald-700 font-mono">{medicalData.dosha.kapha}%</span>
+
+                  {!clinicalDosha && (
+                    <div className="mt-3 bg-amber-50/80 border border-amber-200/70 p-3 rounded-xl text-[11px] leading-relaxed text-amber-900 flex items-start gap-2">
+                      <Sparkles size={15} className="text-amber-600 shrink-0 mt-0.5" />
+                      <div>
+                        <strong>Calibrate with Physical Reality:</strong> The chart above represents your birth planetary blueprint. Click <span className="font-bold text-amber-800">"Take Clinical Dosha Test for Accuracy"</span> to answer 5 quick physical indicators and align your AI Wellness recommendations with your actual body condition.
+                      </div>
                     </div>
-                    <div className="w-full bg-slate-200 h-2.5 rounded-full overflow-hidden">
-                      <div className="bg-emerald-500 h-full rounded-full transition-all duration-500" style={{ width: `${medicalData.dosha.kapha}%` }}></div>
+                  )}
+
+                  {clinicalDosha && (
+                    <div className="mt-3 flex items-center justify-between text-[10.5px] text-emerald-800 bg-emerald-50 border border-emerald-200 p-2.5 rounded-xl">
+                      <div className="flex items-center gap-1.5 font-bold">
+                        <CheckCircle size={14} className="text-emerald-600 shrink-0" />
+                        AI Wellness Prompt is now prioritizing your <span className="capitalize underline">{clinicalDosha.dominant}</span> Clinical Reality.
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleResetClinical}
+                        className="text-[10px] text-slate-500 hover:text-red-600 font-medium underline transition ml-2 shrink-0"
+                      >
+                        Reset to Astrological Only
+                      </button>
                     </div>
-                  </div>
+                  )}
                 </div>
 
                 <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm text-xs">
-                  <h4 className="font-extrabold text-amber-900 mb-1.5 flex items-center gap-1">
-                    <Leaf size={14} className="text-emerald-600" />
-                    Dominant Biological Energy: {medicalData.remedy.type}
+                  <h4 className="font-extrabold text-amber-900 mb-1.5 flex items-center justify-between">
+                    <span className="flex items-center gap-1">
+                      <Leaf size={14} className="text-emerald-600" />
+                      Dominant Energy Basis: {clinicalDosha ? `${clinicalDosha.dominant.toUpperCase()} (Clinical Reality)` : medicalData.remedy.type}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleAskAI({ type: 'dosha' })}
+                      className="text-[10px] bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200 px-2 py-1 rounded flex items-center gap-1 font-bold uppercase transition"
+                    >
+                      <Sparkles size={11} /> Ask AI
+                    </button>
                   </h4>
                   <p className="leading-relaxed text-slate-700">
-                    Your chart has a dominant <strong className="text-amber-800 capitalize">{medicalData.dosha.dominant}</strong> element signature. In Ayurveda, this dictates your biological temperament (Prakriti). An excess or aggravation of this Dosha leads to specific physical imbalances. Staying close to your pacifying diet and routine helps maintain cellular equilibrium and supports natural self-healing.
+                    {clinicalDosha ? (
+                      <>
+                        Your clinical assessment confirms a dominant <strong className="text-emerald-800 capitalize">{clinicalDosha.dominant}</strong> physical temperament. While your birth chart reflects planetary inclinations, your questionnaire answers capture your immediate physical state. The AI Wellness Guide will prioritize stabilizing this active <strong className="capitalize">{clinicalDosha.dominant}</strong> expression.
+                      </>
+                    ) : (
+                      <>
+                        Your chart has a dominant <strong className="text-amber-800 capitalize">{medicalData.dosha.dominant}</strong> element signature. In Ayurveda, this dictates your biological temperament (Prakriti). An excess or aggravation of this Dosha leads to specific physical imbalances. Staying close to your pacifying diet and routine helps maintain cellular equilibrium and supports natural self-healing.
+                      </>
+                    )}
                   </p>
                 </div>
               </div>
             )}
 
-            {/* STEP 3: INTERACTIVE BODY MAP */}
+            {/* STEP 3: INTERACTIVE BODY MAP & PHYSICAL AILMENTS */}
             {currentStep === 3 && (
-              <div className="grid grid-cols-1 md:grid-cols-12 gap-5 mt-4">
-                
-                {/* SVG Body Map */}
-                <div className="md:col-span-5 flex items-center justify-center bg-slate-50 p-4 rounded-xl border border-slate-200 shadow-inner">
-                  <svg width="220" height="380" viewBox="0 0 200 380" className="select-none">
-                    
-                    {/* Head (House 1) */}
-                    <g className="cursor-pointer group" onClick={() => setSelectedBodyPart(1)}>
-                      <circle 
-                        cx="100" cy="30" r="18" 
-                        fill={getVulnerabilityColor(medicalData.vulnerabilities[1].score).fill} 
-                        stroke={selectedBodyPart === 1 ? '#fbbf24' : getVulnerabilityColor(medicalData.vulnerabilities[1].score).stroke} 
-                        strokeWidth={selectedBodyPart === 1 ? 2.5 : 1}
-                      />
-                      <text x="100" y="33" textAnchor="middle" fill="#451a03" className="text-[9px] font-black group-hover:scale-110 select-none">H1</text>
-                    </g>
-                    
-                    {/* Throat/Neck (House 2) */}
-                    <g className="cursor-pointer group" onClick={() => setSelectedBodyPart(2)}>
-                      <rect 
-                        x="92" y="48" width="16" h="10" rx="2"
-                        fill={getVulnerabilityColor(medicalData.vulnerabilities[2].score).fill} 
-                        stroke={selectedBodyPart === 2 ? '#fbbf24' : getVulnerabilityColor(medicalData.vulnerabilities[2].score).stroke} 
-                        strokeWidth={selectedBodyPart === 2 ? 2.5 : 1}
-                      />
-                      <text x="100" y="56" textAnchor="middle" fill="#451a03" className="text-[7px] font-black select-none">H2</text>
-                    </g>
-                    
-                    {/* Shoulders & Chest (House 3) */}
-                    <g className="cursor-pointer group" onClick={() => setSelectedBodyPart(3)}>
-                      <path 
-                        d="M 68 62 L 132 62 L 138 78 L 122 84 L 78 84 L 62 78 Z"
-                        fill={getVulnerabilityColor(medicalData.vulnerabilities[3].score).fill} 
-                        stroke={selectedBodyPart === 3 ? '#fbbf24' : getVulnerabilityColor(medicalData.vulnerabilities[3].score).stroke} 
-                        strokeWidth={selectedBodyPart === 3 ? 2.5 : 1}
-                      />
-                      <text x="100" y="75" textAnchor="middle" fill="#451a03" className="text-[8px] font-black select-none">H3</text>
-                    </g>
-                    
-                    {/* Heart/Ribs (House 4) */}
-                    <g className="cursor-pointer group" onClick={() => setSelectedBodyPart(4)}>
-                      <rect 
-                        x="76" y="86" width="48" h="22" rx="3"
-                        fill={getVulnerabilityColor(medicalData.vulnerabilities[4].score).fill} 
-                        stroke={selectedBodyPart === 4 ? '#fbbf24' : getVulnerabilityColor(medicalData.vulnerabilities[4].score).stroke} 
-                        strokeWidth={selectedBodyPart === 4 ? 2.5 : 1}
-                      />
-                      <text x="100" y="100" textAnchor="middle" fill="#451a03" className="text-[9px] font-black select-none">H4</text>
-                    </g>
-                    
-                    {/* Stomach/Liver (House 5) */}
-                    <g className="cursor-pointer group" onClick={() => setSelectedBodyPart(5)}>
-                      <rect 
-                        x="76" y="110" width="48" h="22" rx="3"
-                        fill={getVulnerabilityColor(medicalData.vulnerabilities[5].score).fill} 
-                        stroke={selectedBodyPart === 5 ? '#fbbf24' : getVulnerabilityColor(medicalData.vulnerabilities[5].score).stroke} 
-                        strokeWidth={selectedBodyPart === 5 ? 2.5 : 1}
-                      />
-                      <text x="100" y="124" textAnchor="middle" fill="#451a03" className="text-[9px] font-black select-none">H5</text>
-                    </g>
-                    
-                    {/* Lower Abdomen/Intestines (House 6) */}
-                    <g className="cursor-pointer group" onClick={() => setSelectedBodyPart(6)}>
-                      <rect 
-                        x="76" y="134" width="48" h="22" rx="3"
-                        fill={getVulnerabilityColor(medicalData.vulnerabilities[6].score).fill} 
-                        stroke={selectedBodyPart === 6 ? '#fbbf24' : getVulnerabilityColor(medicalData.vulnerabilities[6].score).stroke} 
-                        strokeWidth={selectedBodyPart === 6 ? 2.5 : 1}
-                      />
-                      <text x="100" y="148" textAnchor="middle" fill="#451a03" className="text-[9px] font-black select-none">H6</text>
-                    </g>
-                    
-                    {/* Lower Back/Pelvic (House 7) */}
-                    <g className="cursor-pointer group" onClick={() => setSelectedBodyPart(7)}>
-                      <path 
-                        d="M 72 158 L 128 158 L 126 178 L 74 178 Z"
-                        fill={getVulnerabilityColor(medicalData.vulnerabilities[7].score).fill} 
-                        stroke={selectedBodyPart === 7 ? '#fbbf24' : getVulnerabilityColor(medicalData.vulnerabilities[7].score).stroke} 
-                        strokeWidth={selectedBodyPart === 7 ? 2.5 : 1}
-                      />
-                      <text x="100" y="171" textAnchor="middle" fill="#451a03" className="text-[9px] font-black select-none">H7</text>
-                    </g>
-                    
-                    {/* Genitals/Groin (House 8) */}
-                    <g className="cursor-pointer group" onClick={() => setSelectedBodyPart(8)}>
-                      <rect 
-                        x="88" y="180" width="24" h="15" rx="2"
-                        fill={getVulnerabilityColor(medicalData.vulnerabilities[8].score).fill} 
-                        stroke={selectedBodyPart === 8 ? '#fbbf24' : getVulnerabilityColor(medicalData.vulnerabilities[8].score).stroke} 
-                        strokeWidth={selectedBodyPart === 8 ? 2.5 : 1}
-                      />
-                      <text x="100" y="190" textAnchor="middle" fill="#451a03" className="text-[8px] font-black select-none">H8</text>
-                    </g>
-                    
-                    {/* Thighs/Hips (House 9) */}
-                    <g className="cursor-pointer group" onClick={() => setSelectedBodyPart(9)}>
-                      <rect 
-                        x="72" y="198" width="22" h="50" rx="3"
-                        fill={getVulnerabilityColor(medicalData.vulnerabilities[9].score).fill} 
-                        stroke={selectedBodyPart === 9 ? '#fbbf24' : getVulnerabilityColor(medicalData.vulnerabilities[9].score).stroke} 
-                        strokeWidth={selectedBodyPart === 9 ? 2.5 : 1}
-                      />
-                      <rect 
-                        x="106" y="198" width="22" h="50" rx="3"
-                        fill={getVulnerabilityColor(medicalData.vulnerabilities[9].score).fill} 
-                        stroke={selectedBodyPart === 9 ? '#fbbf24' : getVulnerabilityColor(medicalData.vulnerabilities[9].score).stroke} 
-                        strokeWidth={selectedBodyPart === 9 ? 2.5 : 1}
-                      />
-                      <text x="100" y="226" textAnchor="middle" fill="#451a03" className="text-[9px] font-black select-none">H9</text>
-                    </g>
-                    
-                    {/* Knees (House 10) */}
-                    <g className="cursor-pointer group" onClick={() => setSelectedBodyPart(10)}>
-                      <circle 
-                        cx="83" cy="256" r="8" 
-                        fill={getVulnerabilityColor(medicalData.vulnerabilities[10].score).fill} 
-                        stroke={selectedBodyPart === 10 ? '#fbbf24' : getVulnerabilityColor(medicalData.vulnerabilities[10].score).stroke} 
-                        strokeWidth={selectedBodyPart === 10 ? 2.5 : 1}
-                      />
-                      <circle 
-                        cx="117" cy="256" r="8" 
-                        fill={getVulnerabilityColor(medicalData.vulnerabilities[10].score).fill} 
-                        stroke={selectedBodyPart === 10 ? '#fbbf24' : getVulnerabilityColor(medicalData.vulnerabilities[10].score).stroke} 
-                        strokeWidth={selectedBodyPart === 10 ? 2.5 : 1}
-                      />
-                      <text x="100" y="260" textAnchor="middle" fill="#451a03" className="text-[8px] font-black select-none">H10</text>
-                    </g>
-                    
-                    {/* Calves (House 11) */}
-                    <g className="cursor-pointer group" onClick={() => setSelectedBodyPart(11)}>
-                      <rect 
-                        x="75" y="268" width="16" h="55" rx="2"
-                        fill={getVulnerabilityColor(medicalData.vulnerabilities[11].score).fill} 
-                        stroke={selectedBodyPart === 11 ? '#fbbf24' : getVulnerabilityColor(medicalData.vulnerabilities[11].score).stroke} 
-                        strokeWidth={selectedBodyPart === 11 ? 2.5 : 1}
-                      />
-                      <rect 
-                        x="109" y="268" width="16" h="55" rx="2"
-                        fill={getVulnerabilityColor(medicalData.vulnerabilities[11].score).fill} 
-                        stroke={selectedBodyPart === 11 ? '#fbbf24' : getVulnerabilityColor(medicalData.vulnerabilities[11].score).stroke} 
-                        strokeWidth={selectedBodyPart === 11 ? 2.5 : 1}
-                      />
-                      <text x="100" y="298" textAnchor="middle" fill="#451a03" className="text-[9px] font-black select-none">H11</text>
-                    </g>
-                    
-                    {/* Feet (House 12) */}
-                    <g className="cursor-pointer group" onClick={() => setSelectedBodyPart(12)}>
-                      <path 
-                        d="M 64 330 L 92 330 L 88 340 L 60 340 Z"
-                        fill={getVulnerabilityColor(medicalData.vulnerabilities[12].score).fill} 
-                        stroke={selectedBodyPart === 12 ? '#fbbf24' : getVulnerabilityColor(medicalData.vulnerabilities[12].score).stroke} 
-                        strokeWidth={selectedBodyPart === 12 ? 2.5 : 1}
-                      />
-                      <path 
-                        d="M 108 330 L 136 330 L 140 340 L 112 340 Z"
-                        fill={getVulnerabilityColor(medicalData.vulnerabilities[12].score).fill} 
-                        stroke={selectedBodyPart === 12 ? '#fbbf24' : getVulnerabilityColor(medicalData.vulnerabilities[12].score).stroke} 
-                        strokeWidth={selectedBodyPart === 12 ? 2.5 : 1}
-                      />
-                      <text x="100" y="337" textAnchor="middle" fill="#451a03" className="text-[8px] font-black select-none">H12</text>
-                    </g>
-                    
-                  </svg>
-                </div>
-                
-                {/* Organ Details sidebar */}
-                <div className="md:col-span-7 space-y-4">
-                  <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-                    <div className="flex items-center justify-between border-b border-amber-900/10 pb-2 mb-3">
-                      <div>
-                        <h4 className="text-sm font-bold text-amber-900 font-serif">
-                          House {selectedBodyPart} Body System:
-                        </h4>
-                        <span className="text-[13px] font-black text-slate-900">
-                          {medicalData.vulnerabilities[selectedBodyPart].organ}
-                        </span>
-                      </div>
-                      <span className={`px-2 py-0.5 rounded text-[9.5px] font-bold ${
-                        medicalData.vulnerabilities[selectedBodyPart].score > 65 
-                          ? 'bg-red-50 text-red-600 border border-red-200' 
-                          : medicalData.vulnerabilities[selectedBodyPart].score > 40 
-                          ? 'bg-amber-50 text-amber-600 border border-amber-200' 
-                          : 'bg-emerald-50 text-emerald-600 border border-emerald-200'
-                      }`}>
-                        Vulnerability: {medicalData.vulnerabilities[selectedBodyPart].score}%
-                      </span>
-                    </div>
+              <div className="space-y-5 mt-4">
 
-                    <p className="text-xs text-slate-700 mb-2 leading-relaxed">
-                      <strong className="text-slate-900">Anatomical parts:</strong> {medicalData.vulnerabilities[selectedBodyPart].part}
-                    </p>
-                    <p className="text-[11px] leading-relaxed text-slate-700 mb-3 bg-slate-50 p-2.5 rounded-lg border border-slate-100">
-                      {medicalData.vulnerabilities[selectedBodyPart].desc}
-                    </p>
-
-                    <div className="grid grid-cols-2 gap-2 text-[10px] text-slate-700 font-medium mb-3">
-                      <div>• Malefics in House: {medicalData.vulnerabilities[selectedBodyPart].hasMalefics ? 'Yes' : 'No'}</div>
-                      <div>• Benefics in House: {medicalData.vulnerabilities[selectedBodyPart].beneficCount}</div>
+                {/* Top Control Bar (View Mode Toggles & Symptom Reporting Button) */}
+                <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-amber-900/10 pb-3">
+                    <div>
+                      <h4 className="text-sm font-extrabold text-amber-950 font-serif flex items-center gap-2">
+                        Signs, Nakshatras & Planets: Body Parts Correlation
+                      </h4>
+                      <p className="text-[11px] text-slate-500 font-medium">
+                        Zodiac sign & Nakshatra correlations to parts of the body. From top-down through Kaal Purusha.
+                      </p>
                     </div>
 
                     <button
-                      onClick={() => handleAskAI({ type: 'organ', ...medicalData.vulnerabilities[selectedBodyPart] })}
-                      className="w-full py-1.5 px-3 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold text-[10px] uppercase tracking-wider flex items-center justify-center gap-1.5 shadow"
+                      type="button"
+                      onClick={() => setIsAilmentModalOpen(true)}
+                      className="px-3.5 py-2 bg-gradient-to-r from-red-600 to-red-700 hover:from-red-700 hover:to-red-800 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition shrink-0"
                     >
-                      <Sparkles size={11} />
-                      AI Analysis for {medicalData.vulnerabilities[selectedBodyPart].organ}
+                      <Stethoscope size={14} className="text-red-200 animate-pulse" />
+                      {realPhysicalAilments ? `Reported Symptoms (${realPhysicalAilments.totalSymptomsLogged || 0})` : "📋 Report Real Physical Symptoms / Ailments"}
                     </button>
                   </div>
+
+                  {/* Mode Selector Tabs */}
+                  <div className="flex items-center gap-2 text-xs font-bold font-serif overflow-x-auto pb-1 scrollbar-none">
+                    <span className="text-[10.5px] uppercase tracking-wider text-slate-400 font-mono shrink-0 mr-1">View Mode:</span>
+                    {[
+                      { id: 'rashis', label: '♈ Rashis (Zodiac Signs)' },
+                      { id: 'houses', label: '🏠 Houses (1st - 12th)' },
+                      { id: 'nakshatras', label: '🌟 Nakshatras (27 Mansions)' },
+                      { id: 'planets', label: '🪐 Planets (Navagraha)' }
+                    ].map(mode => (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        onClick={() => setBodyMapMode(mode.id)}
+                        className={`px-3 py-1.5 rounded-xl border transition-all shrink-0 ${
+                          bodyMapMode === mode.id
+                            ? 'bg-amber-600 text-white border-amber-700 shadow-xs'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {mode.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Starzology-Style Anatomical Body Map Diagram */}
+                <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                  <div className="text-center border-b border-slate-100 pb-3">
+                    <h3 className="text-xl font-extrabold text-slate-900 font-serif tracking-tight">
+                      {bodyMapMode === 'rashis' && "Signs: Body Parts"}
+                      {bodyMapMode === 'houses' && "Houses: Body Parts (Kaal Purusha)"}
+                      {bodyMapMode === 'nakshatras' && "Nakshatras: Body Parts"}
+                      {bodyMapMode === 'planets' && "Planets: Body Karakatwas"}
+                    </h3>
+                    <p className="text-xs text-slate-500 font-medium italic mt-0.5">
+                      Correlations to parts of the body from the top down through the system.
+                    </p>
+                  </div>
+
+                  {/* Starzology Central Figure Layout (6 Left Callouts, Figure, 6 Right Callouts) */}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+                    
+                    {/* Left 6 Callout Cards (H1 Aries, H3 Gemini, H5 Leo, H7 Libra, H9 Sagittarius, H11 Aquarius) */}
+                    <div className="lg:col-span-4 space-y-3.5">
+                      {[
+                        { h: 1, leftSign: "Aries", parts: ZODIAC_BODY_MAPPING[1].parts, nak: "Ashwini - Krittika", planet: "Mars" },
+                        { h: 3, leftSign: "Gemini", parts: ZODIAC_BODY_MAPPING[3].parts, nak: "Mrigashira - Punarvasu", planet: "Mercury" },
+                        { h: 5, leftSign: "Leo", parts: ZODIAC_BODY_MAPPING[5].parts, nak: "Magha - U.Phalguni", planet: "Sun" },
+                        { h: 7, leftSign: "Libra", parts: ZODIAC_BODY_MAPPING[7].parts, nak: "Chitra - Vishakha", planet: "Venus" },
+                        { h: 9, leftSign: "Sagittarius", parts: ZODIAC_BODY_MAPPING[9].parts, nak: "Mula - U.Ashadha", planet: "Jupiter" },
+                        { h: 11, leftSign: "Aquarius", parts: ZODIAC_BODY_MAPPING[11].parts, nak: "Dhanishta - P.Bhadrapada", planet: "Saturn" }
+                      ].map(item => {
+                        const vuln = medicalData.vulnerabilities[item.h];
+                        const isSelected = selectedBodyPart === item.h;
+                        const loggedSymptom = realPhysicalAilments?.ailments?.[item.h];
+                        const hasLogged = loggedSymptom && loggedSymptom.symptoms.length > 0;
+
+                        return (
+                          <div
+                            key={item.h}
+                            onClick={() => setSelectedBodyPart(item.h)}
+                            className={`p-3 rounded-2xl border transition-all cursor-pointer select-none group relative ${
+                              isSelected 
+                                ? 'bg-amber-500 text-white border-amber-600 ring-2 ring-amber-400/50 shadow-md font-bold scale-[1.02]' 
+                                : hasLogged
+                                ? 'bg-red-50/50 border-red-200 text-slate-800 hover:border-red-300'
+                                : 'bg-slate-50/70 hover:bg-amber-50/40 border-slate-200 text-slate-800'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between mb-1 border-b border-black/10 pb-1">
+                              <span className="font-serif font-black text-sm">
+                                {bodyMapMode === 'rashis' && item.leftSign}
+                                {bodyMapMode === 'houses' && `House ${item.h}`}
+                                {bodyMapMode === 'nakshatras' && item.leftSign}
+                                {bodyMapMode === 'planets' && item.planet}
+                              </span>
+                              <div className="flex items-center gap-1">
+                                {hasLogged && (
+                                  <span className="px-1.5 py-0.5 rounded text-[8.5px] font-black uppercase bg-red-600 text-white shadow-xs">
+                                    Physical Ailment Active
+                                  </span>
+                                )}
+                                <span className={`text-[9px] font-black font-mono px-1.5 py-0.5 rounded ${
+                                  vuln.score > 65 ? 'bg-red-500 text-white' : vuln.score > 40 ? 'bg-amber-500 text-white' : 'bg-emerald-600 text-white'
+                                }`}>
+                                  {vuln.score}%
+                                </span>
+                              </div>
+                            </div>
+
+                            <p className={`text-[11px] leading-tight ${isSelected ? 'text-amber-100 font-medium' : 'text-slate-600 font-medium'}`}>
+                              {bodyMapMode === 'nakshatras' ? `Nakshatras: ${item.nak}` : item.parts}
+                            </p>
+
+                            {hasLogged && (
+                              <div className="mt-1.5 text-[9.5px] font-bold text-red-700 bg-red-100/80 px-2 py-0.5 rounded-lg border border-red-200 truncate">
+                                🩺 Logged: {loggedSymptom.symptoms.join(', ')}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Central Anatomical Human Figure (Starzology Style SVG) */}
+                    <div className="lg:col-span-4 flex flex-col items-center justify-center p-2 relative">
+                      <svg width="220" height="460" viewBox="0 0 220 460" className="select-none filter drop-shadow-md">
+                        
+                        {/* Anatomical Body Silhouette */}
+                        <path 
+                          d="M 110 20 
+                             C 95 20, 90 32, 90 48 
+                             C 90 60, 98 68, 100 75 
+                             C 85 80, 60 92, 42 115 
+                             L 46 200 
+                             L 60 200 
+                             L 66 250 
+                             L 66 340 
+                             L 62 430 
+                             L 86 430 
+                             L 96 320 
+                             L 110 270 
+                             L 124 320 
+                             L 134 430 
+                             L 158 430 
+                             L 154 340 
+                             L 154 250 
+                             L 160 200 
+                             L 174 200 
+                             L 178 115 
+                             C 160 92, 135 80, 120 75 
+                             C 122 68, 130 60, 130 48 
+                             C 130 32, 125 20, 110 20 Z" 
+                          fill="#fef3c7" 
+                          stroke="#78350f" 
+                          strokeWidth="2.5" 
+                        />
+
+                        {/* Head & Hair Contour */}
+                        <circle cx="110" cy="45" r="20" fill="#fef3c7" stroke="#78350f" strokeWidth="2" />
+                        <path d="M 94 40 C 94 25, 126 25, 126 40 C 126 50, 132 58, 132 58 L 88 58 Z" fill="#d97706" opacity="0.3" />
+
+                        {/* Left Callout Pointer Arrows */}
+                        <line x1="10" y1="45" x2="88" y2="45" stroke="#92400e" strokeWidth="1.5" markerEnd="url(#arrow)" />
+                        <line x1="10" y1="110" x2="70" y2="110" stroke="#92400e" strokeWidth="1.5" markerEnd="url(#arrow)" />
+                        <line x1="10" y1="175" x2="85" y2="175" stroke="#92400e" strokeWidth="1.5" markerEnd="url(#arrow)" />
+                        <line x1="10" y1="230" x2="88" y2="230" stroke="#92400e" strokeWidth="1.5" markerEnd="url(#arrow)" />
+                        <line x1="10" y1="300" x2="82" y2="300" stroke="#92400e" strokeWidth="1.5" markerEnd="url(#arrow)" />
+                        <line x1="10" y1="380" x2="78" y2="380" stroke="#92400e" strokeWidth="1.5" markerEnd="url(#arrow)" />
+
+                        {/* Right Callout Pointer Arrows */}
+                        <line x1="210" y1="75" x2="132" y2="75" stroke="#92400e" strokeWidth="1.5" markerEnd="url(#arrow)" />
+                        <line x1="210" y1="140" x2="136" y2="140" stroke="#92400e" strokeWidth="1.5" markerEnd="url(#arrow)" />
+                        <line x1="210" y1="200" x2="134" y2="200" stroke="#92400e" strokeWidth="1.5" markerEnd="url(#arrow)" />
+                        <line x1="210" y1="255" x2="132" y2="255" stroke="#92400e" strokeWidth="1.5" markerEnd="url(#arrow)" />
+                        <line x1="210" y1="340" x2="138" y2="340" stroke="#92400e" strokeWidth="1.5" markerEnd="url(#arrow)" />
+                        <line x1="210" y1="420" x2="134" y2="420" stroke="#92400e" strokeWidth="1.5" markerEnd="url(#arrow)" />
+
+                        {/* Pointer Arrowhead Definitions */}
+                        <defs>
+                          <marker id="arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                            <path d="M 0 0 L 10 5 L 0 10 z" fill="#78350f" />
+                          </marker>
+                        </defs>
+                      </svg>
+                      <span className="text-[9px] font-bold text-amber-900 font-serif italic mt-1">Starzology Kaal Purusha Matrix</span>
+                    </div>
+
+                    {/* Right 6 Callout Cards (H2 Taurus, H4 Cancer, H6 Virgo, H8 Scorpio, H10 Capricorn, H12 Pisces) */}
+                    <div className="lg:col-span-4 space-y-3.5">
+                      {[
+                        { h: 2, rightSign: "Taurus", parts: ZODIAC_BODY_MAPPING[2].parts, nak: "Krittika - Mrigashira", planet: "Venus" },
+                        { h: 4, rightSign: "Cancer", parts: ZODIAC_BODY_MAPPING[4].parts, nak: "Punarvasu - Ashlesha", planet: "Moon" },
+                        { h: 6, rightSign: "Virgo", parts: ZODIAC_BODY_MAPPING[6].parts, nak: "U.Phalguni - Chitra", planet: "Mercury" },
+                        { h: 8, rightSign: "Scorpio", parts: ZODIAC_BODY_MAPPING[8].parts, nak: "Vishakha - Jyeshta", planet: "Mars" },
+                        { h: 10, rightSign: "Capricorn", parts: ZODIAC_BODY_MAPPING[10].parts, nak: "U.Ashadha - Dhanishta", planet: "Saturn" },
+                        { h: 12, rightSign: "Pisces", parts: ZODIAC_BODY_MAPPING[12].parts, nak: "P.Bhadrapada - Revati", planet: "Jupiter" }
+                      ].map(item => {
+                        const vuln = medicalData.vulnerabilities[item.h];
+                        const isSelected = selectedBodyPart === item.h;
+                        const loggedSymptom = realPhysicalAilments?.ailments?.[item.h];
+                        const hasLogged = loggedSymptom && loggedSymptom.symptoms.length > 0;
+
+                        return (
+                          <div
+                            key={item.h}
+                            onClick={() => setSelectedBodyPart(item.h)}
+                            className={`p-3 rounded-2xl border transition-all cursor-pointer select-none group relative ${
+                              isSelected 
+                                ? 'bg-amber-500 text-white border-amber-600 ring-2 ring-amber-400/50 shadow-md font-bold scale-[1.02]' 
+                                : hasLogged
+                                ? 'bg-red-50/50 border-red-200 text-slate-800 hover:border-red-300'
+                                : 'bg-slate-50/70 hover:bg-amber-50/40 border-slate-200 text-slate-800'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between mb-1 border-b border-black/10 pb-1">
+                              <span className="font-serif font-black text-sm">
+                                {bodyMapMode === 'rashis' && item.rightSign}
+                                {bodyMapMode === 'houses' && `House ${item.h}`}
+                                {bodyMapMode === 'nakshatras' && item.rightSign}
+                                {bodyMapMode === 'planets' && item.planet}
+                              </span>
+                              <div className="flex items-center gap-1">
+                                {hasLogged && (
+                                  <span className="px-1.5 py-0.5 rounded text-[8.5px] font-black uppercase bg-red-600 text-white shadow-xs">
+                                    Physical Ailment Active
+                                  </span>
+                                )}
+                                <span className={`text-[9px] font-black font-mono px-1.5 py-0.5 rounded ${
+                                  vuln.score > 65 ? 'bg-red-500 text-white' : vuln.score > 40 ? 'bg-amber-500 text-white' : 'bg-emerald-600 text-white'
+                                }`}>
+                                  {vuln.score}%
+                                </span>
+                              </div>
+                            </div>
+
+                            <p className={`text-[11px] leading-tight ${isSelected ? 'text-amber-100 font-medium' : 'text-slate-600 font-medium'}`}>
+                              {bodyMapMode === 'nakshatras' ? `Nakshatras: ${item.nak}` : item.parts}
+                            </p>
+
+                            {hasLogged && (
+                              <div className="mt-1.5 text-[9.5px] font-bold text-red-700 bg-red-100/80 px-2 py-0.5 rounded-lg border border-red-200 truncate">
+                                🩺 Logged: {loggedSymptom.symptoms.join(', ')}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                  </div>
+                </div>
+
+                {/* Comparative Judgment Matrix Card (Astrological Vulnerability vs Real Physical Illness) */}
+                {ailmentAlignment && realPhysicalAilments && (
+                  <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4 animate-in fade-in duration-300">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-amber-900/10 pb-3">
+                      <div>
+                        <h4 className="text-sm font-extrabold text-amber-950 font-serif flex items-center gap-2">
+                          <Stethoscope size={16} className="text-red-600 shrink-0" />
+                          Comparative Judgment: Astrological Vulnerability vs. Real Physical Ailments
+                        </h4>
+                        <p className="text-[11px] text-slate-500 font-medium">
+                          Cross-referencing your birth chart vulnerabilities with your logged physical symptoms.
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-extrabold text-slate-700">Alignment Rating:</span>
+                        <span className="px-3 py-1 bg-amber-600 text-white text-xs font-mono font-black rounded-xl shadow-xs">
+                          {ailmentAlignment.alignmentPercentage}%
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleResetAilments}
+                          className="text-[10px] text-slate-500 hover:text-red-600 font-medium underline transition ml-2 shrink-0"
+                        >
+                          Reset Symptoms
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Stats Summary Grid */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                      <div className="bg-red-50 border border-red-200 p-3 rounded-xl">
+                        <span className="text-[10px] uppercase font-bold text-red-800">Confirmed Alignment</span>
+                        <div className="text-lg font-black text-red-700 font-mono mt-0.5">
+                          {ailmentAlignment.summaryStats.confirmedCount} Organs
+                        </div>
+                        <p className="text-[10px] text-red-800 leading-tight mt-1">High chart vulnerability + Active physical symptoms.</p>
+                      </div>
+
+                      <div className="bg-amber-50 border border-amber-200 p-3 rounded-xl">
+                        <span className="text-[10px] uppercase font-bold text-amber-800">Latent Risk</span>
+                        <div className="text-lg font-black text-amber-700 font-mono mt-0.5">
+                          {ailmentAlignment.summaryStats.latentCount} Organs
+                        </div>
+                        <p className="text-[10px] text-amber-800 leading-tight mt-1">Chart predicts vulnerability, no active symptoms yet.</p>
+                      </div>
+
+                      <div className="bg-sky-50 border border-sky-200 p-3 rounded-xl">
+                        <span className="text-[10px] uppercase font-bold text-sky-800">Transitory Stress</span>
+                        <div className="text-lg font-black text-sky-700 font-mono mt-0.5">
+                          {ailmentAlignment.summaryStats.transitoryCount} Organs
+                        </div>
+                        <p className="text-[10px] text-sky-800 leading-tight mt-1">Active physical symptoms despite low natal chart score.</p>
+                      </div>
+
+                      <div className="bg-emerald-50 border border-emerald-200 p-3 rounded-xl">
+                        <span className="text-[10px] uppercase font-bold text-emerald-800">Optimal Balance</span>
+                        <div className="text-lg font-black text-emerald-700 font-mono mt-0.5">
+                          {ailmentAlignment.summaryStats.optimalCount} Organs
+                        </div>
+                        <p className="text-[10px] text-emerald-800 leading-tight mt-1">Clear chart status & no reported symptoms.</p>
+                      </div>
+                    </div>
+
+                    {/* AI Judgement Trigger Button */}
+                    <button
+                      type="button"
+                      onClick={() => handleAskAI({ type: 'alignment' })}
+                      className="w-full py-2.5 px-4 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-800 text-white rounded-xl font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-md transition"
+                    >
+                      <Sparkles size={14} className="text-amber-200" />
+                      Ask AI to Analyze Astrological Vulnerability vs Real Physical Illness
+                    </button>
+                  </div>
+                )}
+
+                {/* Selected Organ Detailed Box */}
+                <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                  <div className="flex items-center justify-between border-b border-amber-900/10 pb-3">
+                    <div>
+                      <h4 className="text-sm font-extrabold text-amber-900 font-serif flex items-center gap-2">
+                        House {selectedBodyPart} Body System Details ({ZODIAC_BODY_MAPPING[selectedBodyPart].sign})
+                      </h4>
+                      <span className="text-base font-black text-slate-900">
+                        {medicalData.vulnerabilities[selectedBodyPart].organ}
+                      </span>
+                    </div>
+                    <span className={`px-2.5 py-1 rounded-xl text-xs font-bold ${
+                      medicalData.vulnerabilities[selectedBodyPart].score > 65 
+                        ? 'bg-red-50 text-red-700 border border-red-200' 
+                        : medicalData.vulnerabilities[selectedBodyPart].score > 40 
+                        ? 'bg-amber-50 text-amber-700 border border-amber-200' 
+                        : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                    }`}>
+                      Vulnerability: {medicalData.vulnerabilities[selectedBodyPart].score}%
+                    </span>
+                  </div>
+
+                  <p className="text-xs text-slate-700 leading-relaxed">
+                    <strong className="text-slate-900 font-bold">Anatomical parts & tissues:</strong> {medicalData.vulnerabilities[selectedBodyPart].part}
+                  </p>
+                  
+                  <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs leading-relaxed text-slate-700">
+                    {medicalData.vulnerabilities[selectedBodyPart].desc}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 text-xs text-slate-700 font-medium bg-amber-50/50 p-3 rounded-xl border border-amber-100">
+                    <div>• Malefics in House: <strong className="text-amber-900">{medicalData.vulnerabilities[selectedBodyPart].hasMalefics ? 'Yes (Elevated)' : 'No (Clear)'}</strong></div>
+                    <div>• Benefics in House: <strong className="text-amber-900">{medicalData.vulnerabilities[selectedBodyPart].beneficCount}</strong></div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleAskAI({ type: 'organ', ...medicalData.vulnerabilities[selectedBodyPart] })}
+                    className="w-full py-2.5 px-4 bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-800 text-white rounded-xl font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-md transition"
+                  >
+                    <Sparkles size={14} className="text-amber-200" />
+                    AI Analysis for {medicalData.vulnerabilities[selectedBodyPart].organ}
+                  </button>
                 </div>
 
               </div>
@@ -1039,10 +1409,22 @@ Strictly state that this is for wellness support and avoid prescribing medical t
             )}
             
             {aiText && (
-              <div className="space-y-2 animate-in fade-in duration-300">
+              <div className="space-y-3 animate-in fade-in duration-300">
                 <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl shadow-inner text-slate-800 font-serif leading-relaxed text-[11px] max-h-[340px] overflow-y-auto scrollbar-thin">
                   "{aiText}"
                 </div>
+                <AiReadingToolbar
+                  text={aiText}
+                  title="Medical Astrological Wellness Guidance"
+                  profile={profile}
+                  type="medical"
+                  metadata={{
+                    vitalityScore: medicalData?.vitalityScore,
+                    dominantDosha: medicalData?.dosha?.dominant
+                  }}
+                  onRestore={(savedItem) => setAiText(savedItem.text)}
+                  className="pt-1"
+                />
                 <div className="text-[8.5px] text-slate-500 leading-tight border-t border-slate-100 pt-2 italic">
                   Note: Astrological guidelines complement physical care. Consult a physician for all chronic diagnoses.
                 </div>
@@ -1050,11 +1432,17 @@ Strictly state that this is for wellness support and avoid prescribing medical t
             )}
             
             {!aiLoading && !aiText && !aiError && (
-              <div className="flex flex-col items-center justify-center text-center py-20 px-4 text-amber-700/60">
-                <BookOpen size={30} className="mb-2 opacity-40 text-amber-600" />
+              <div className="flex flex-col items-center justify-center text-center py-20 px-4 text-amber-700/60 gap-3">
+                <BookOpen size={30} className="opacity-40 text-amber-600" />
                 <p className="text-xs italic leading-normal font-medium text-slate-500">
                   Click the "AI Analysis" buttons inside any diagnostic step to generate tailored planetary wellness advice.
                 </p>
+                <AiReadingToolbar
+                  text=""
+                  profile={profile}
+                  type="medical"
+                  onRestore={(savedItem) => setAiText(savedItem.text)}
+                />
               </div>
             )}
           </div>
@@ -1066,11 +1454,15 @@ Strictly state that this is for wellness support and avoid prescribing medical t
             </div>
             <div className="flex justify-between text-slate-600 font-medium">
               <span>Constitution Strength:</span>
-              <span className="font-mono text-amber-700 font-bold">{medicalData.vitalityScore}%</span>
+              <span className="font-mono text-amber-700 font-bold">
+                {clinicalVitality ? `${clinicalVitality.overallScore}% (Clinical)` : `${medicalData.vitalityScore}% (Astro)`}
+              </span>
             </div>
             <div className="flex justify-between text-slate-600 font-medium">
               <span>Dominant Dosha:</span>
-              <span className="text-amber-700 capitalize font-bold">{medicalData.dosha.dominant}</span>
+              <span className="text-amber-700 capitalize font-bold">
+                {clinicalDosha ? `${clinicalDosha.dominant} (Clinical)` : `${medicalData.dosha.dominant} (Astro)`}
+              </span>
             </div>
             <div className="flex justify-between text-slate-600 font-medium">
               <span>Severe Vulnerabilities:</span>
@@ -1081,8 +1473,31 @@ Strictly state that this is for wellness support and avoid prescribing medical t
           </div>
 
         </div>
+      </div>
+
+      {/* Clinical Dosha Prakriti Quiz Modal */}
+      <PrakritiQuizModal
+        isOpen={isQuizOpen}
+        onClose={() => setIsQuizOpen(false)}
+        onSubmit={handleQuizSubmit}
+        initialAnswers={clinicalDosha?.answers}
+      />
+
+      {/* Clinical Vitality (Ojas/Tejas/Prana) Quiz Modal */}
+      <VitalityQuizModal
+        isOpen={isVitalityQuizOpen}
+        onClose={() => setIsVitalityQuizOpen(false)}
+        onSubmit={handleVitalitySubmit}
+        initialAnswers={clinicalVitality?.answers}
+      />
+
+      {/* Real Physical Ailments & Symptoms Modal */}
+      <PhysicalAilmentModal
+        isOpen={isAilmentModalOpen}
+        onClose={() => setIsAilmentModalOpen(false)}
+        onSubmit={handleAilmentSubmit}
+        initialAilments={realPhysicalAilments?.ailments}
+      />
     </div>
-    </div>
-  </div>
   );
 }

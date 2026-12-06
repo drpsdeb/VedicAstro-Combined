@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { Star, Info, Settings, Loader2, Search, Cloud, Plus, Cpu, AlertTriangle, X, Home, MessageCircle, Moon, Sun, Sparkles, Key, CheckCircle2, Compass, HelpCircle, BarChart2, ShieldAlert, Zap, BookOpen, Heart, Activity, Menu, Users, Clock } from 'lucide-react';
+import { Star, Info, Settings, Loader2, Search, Cloud, Plus, Cpu, AlertTriangle, X, Home, MessageCircle, Moon, Sun, Sparkles, Key, CheckCircle2, Compass, HelpCircle, BarChart2, ShieldAlert, Zap, BookOpen, Heart, Activity, Menu, Users, Clock, Globe, CalendarDays, User, Edit3, Calendar, MapPin, Navigation, Eye, EyeOff, Pill, Maximize2, LayoutGrid } from 'lucide-react';
 
 // 🚀 CUSTOM SANDBOX COMPONENT IMPORTS
 import AstroWatchView from './components/AstroWatchView';
@@ -8,11 +8,17 @@ import ProfileManager from './components/ProfileManager';
 import SearchableDropdown from './components/SearchableDropdown';
 import JaiminiView from './components/JaiminiView';
 import MedicalAstroView from './components/MedicalAstroView';
+import AstroHomeopathyView from './components/AstroHomeopathyView';
+import AstroVastuView from './components/AstroVastuView';
 import LalKitabView from './components/LalKitabView';
 import BirthTimeRectification from './components/BirthTimeRectification';
 import SettingsModule from './components/SettingsModule';
 import PreciseCalculationToggle from './components/PreciseCalculationToggle';
 import KPAstrology from './components/KPAstrology';
+import MundaneAstroView from './components/MundaneAstroView';
+import VarshfalView from './components/VarshfalView';
+import AiReadingToolbar from './components/AiReadingToolbar';
+import AstroVastuHelpModal from './components/AstroVastuHelpModal.jsx';
 
 // ==========================================
 // FIREBASE CLOUD SETUP
@@ -95,24 +101,43 @@ const generateProfileId = (profile = {}) => {
   return encodeURIComponent(`${name}_${dob}`);
 };
 
+const isSameProfile = (a, b) => {
+  if (!a || !b) return false;
+  if (a.id && b.id && String(a.id) === String(b.id)) return true;
+  const nameA = String(a.name || `${a.firstName || ''} ${a.lastName || ''}`).trim().toLowerCase();
+  const nameB = String(b.name || `${b.firstName || ''} ${b.lastName || ''}`).trim().toLowerCase();
+  const dobA = String(a.dob || '').trim();
+  const dobB = String(b.dob || '').trim();
+  if (nameA && nameB && nameA === nameB && dobA && dobB && dobA === dobB) return true;
+  const genA = generateProfileId(a);
+  const genB = generateProfileId(b);
+  if (genA && genB && genA === genB) return true;
+  return false;
+};
+
 const normalizeProfile = (profile = {}) => {
+  const isMundane = String(profile.profileType || '').toLowerCase() === 'mundane';
   const firstName = String(profile.firstName || profile.firstname || '').trim();
   const lastName = String(profile.lastName || profile.lastname || '').trim();
   const explicitName = String(profile.name || profile.fullName || profile.fullname || profile.displayName || '').trim();
   const constructedName = `${firstName} ${lastName}`.trim();
-  const name = explicitName || constructedName || String(profile.city || profile.location || '').trim() || 'Unknown Profile';
+  const fallbackName = String(profile.city || profile.location || '').trim();
+  const name = explicitName || constructedName || fallbackName || 'Unknown Profile';
   const dob = String(profile.dob || profile.birthDate || profile.dateOfBirth || '').trim();
   const time = String(profile.time || profile.tob || profile.birthTime || '12:00').trim();
   const lat = Number(profile.lat ?? profile.latitude ?? profile.currentLat ?? profile.currentLatitude ?? 0);
   const lon = Number(profile.lon ?? profile.longitude ?? profile.currentLon ?? profile.currentLongitude ?? 0);
   const tzone = Number(profile.tzone ?? profile.tz ?? profile.timezone ?? profile.currentTzone ?? profile.currentTimezone ?? 5.5);
-  const category = String(profile.category || 'Family').trim();
+  const isMundaneCat = String(profile.profileType || '').toLowerCase() === 'mundane';
+  const rawCategory = String(profile.category || '').trim();
+  const category = isMundaneCat ? 'Place / Event' : (rawCategory || 'Family');
   const familyHeadId = String(profile.familyHeadId || '').trim();
   const relationship = String(profile.relationship || '').trim();
-  const gender = String(profile.gender || 'Unknown').trim();
+  const gender = String(profile.gender || '').trim();
 
   return {
     ...profile,
+    profileType: isMundane ? 'mundane' : (profile.profileType || 'individual'),
     name,
     gender,
     dob,
@@ -174,6 +199,7 @@ const fetchWithRetry = async (url, options, retries = 5) => {
 };
 
 import { OfflineEphemeris, AstroEngine, getPositionsForProfile, getTransitPositions } from './utils/ephemerisEngine';
+import { calculatePlacidusCusps } from './utils/kpEngine';
 
 // ==========================================
 // UI COMPONENTS
@@ -186,12 +212,14 @@ const BirthForm = ({ onStartApp, savedProfiles, onSaveProfile, onDeleteProfile, 
     return (savedData && typeof savedData === 'object' && savedData.name) ? { ...emptyClient, ...savedData } : (savedProfiles[0] || emptyClient);
   });
   
-  const [geminiKey, setGeminiKey] = useState(() => safeStorage.get('geminiApiKey') || '');
+  const [geminiKey, setGeminiKey] = useState(() => safeStorage.get('geminiApiKey') || localStorage.getItem('geminiApiKey') || localStorage.getItem('gemini_api_key') || '');
+  const [showGeminiKey, setShowGeminiKey] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [profileSearch, setProfileSearch] = useState('');
   const [showAdvancedCtx, setShowAdvancedCtx] = useState(false);
   const [isLocating, setIsLocating] = useState({ birth: false, current: false });
   const [suggestions, setSuggestions] = useState({ birth: [], current: [] });
+  const [isSaving, setIsSaving] = useState(false);
 
   const searchLocation = async (query, type) => {
     if (!query) return;
@@ -218,7 +246,6 @@ const BirthForm = ({ onStartApp, savedProfiles, onSaveProfile, onDeleteProfile, 
 
     const cityStr = loc.name || loc.address?.city || loc.address?.town || loc.address?.county || '';
     const stateStr = [loc.address?.state, loc.address?.country].filter(Boolean).join(', ');
-
     if (type === 'birth') setFormData({ ...formData, city: cityStr, state: stateStr, lat, lon, tzone });
     else setFormData({ ...formData, currentCity: cityStr, currentLat: lat, currentLon: lon, currentTzone: tzone });
 
@@ -229,56 +256,131 @@ const BirthForm = ({ onStartApp, savedProfiles, onSaveProfile, onDeleteProfile, 
   const handleNewClient = () => setFormData(emptyClient);
   const handleClientSelect = (e) => {
     const selectedId = e.target.value;
-    const selected = savedProfiles.find(profile => profile.id === selectedId);
-    if (selected) setFormData({ ...emptyClient, ...selected });
+    const selected = (savedProfiles || []).map(normalizeProfile).find(profile => profile.id === selectedId || generateProfileId(profile) === selectedId);
+    if (selected) {
+      const normalizedSelected = normalizeProfile(selected);
+      setFormData({
+        ...emptyClient,
+        ...normalizedSelected,
+        profileType: normalizedSelected.profileType || 'individual',
+        category: normalizedSelected.category || (normalizedSelected.profileType === 'mundane' ? 'Mundane' : 'Family')
+      });
+    }
   };
   const handleDeleteClient = () => {
     onDeleteProfile(formData);
-    const remaining = savedProfiles.filter(p => p && p.id !== generateProfileId(formData));
+    const remaining = savedProfiles.filter(p => !isSameProfile(p, formData));
     setFormData(remaining.length > 0 ? { ...emptyClient, ...remaining[0] } : emptyClient);
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    // Keep for backward compatibility: Save + enter app
-    if (formData && formData.name && formData.dob) {
-        onSaveProfile(formData);
-        safeStorage.set('astroFormData', formData);
-        safeStorage.set('geminiApiKey', geminiKey);
-        if (typeof onStartApp === 'function') onStartApp({ formData, geminiKey });
-    }
-  };
+    if (!formData || !formData.name || !formData.dob) return;
 
-  const handleSaveOnly = () => {
-    if (formData && formData.name && formData.dob) {
-      onSaveProfile(formData);
-      safeStorage.set('astroFormData', formData);
-      safeStorage.set('geminiApiKey', geminiKey);
-    }
-  };
-
-  const handleSaveAndBack = () => {
-    if (formData && formData.name && formData.dob) {
-      onSaveProfile(formData);
-      safeStorage.set('astroFormData', formData);
-      safeStorage.set('geminiApiKey', geminiKey);
+    setIsSaving(true);
+    try {
+      const payload = { ...formData, profileType: formData.profileType || (formData.mundaneCategory ? 'mundane' : 'individual') };
+      await onSaveProfile?.(payload);
+      safeStorage.set('astroFormData', payload);
+      const cleanKey = (geminiKey || '').trim();
+      safeStorage.set('geminiApiKey', cleanKey);
+      try {
+        localStorage.setItem('geminiApiKey', cleanKey);
+        localStorage.setItem('gemini_api_key', cleanKey);
+      } catch (err) {}
+      window.dispatchEvent(new CustomEvent('gemini_api_key_updated', { detail: cleanKey }));
       if (typeof onStartApp === 'function') {
-        // Call parent navigation handler. Parent may expect the saved data (setUserData) or just navigate (setActiveModule)
-        try { onStartApp({ formData, geminiKey }); } catch (e) { try { onStartApp(); } catch (ee) {} }
+        try {
+          onStartApp({ formData: payload, geminiKey: cleanKey });
+        } catch (e) {
+          onStartApp();
+        }
       }
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const dedupedProfiles = useMemo(() => {
+    if (!savedProfiles) return [];
+    const seen = new Set();
+    const unique = [];
+    for (const p of savedProfiles) {
+      if (!p || !p.name) continue;
+      const normalized = normalizeProfile(p);
+      const uniqueKey = normalized.id || generateProfileId(normalized);
+      if (!seen.has(uniqueKey)) {
+        seen.add(uniqueKey);
+        unique.push(normalized);
+      }
+    }
+    return unique;
+  }, [savedProfiles]);
+
+  const handleSaveOnly = async () => {
+    if (!formData || !formData.name || !formData.dob) return;
+
+    setIsSaving(true);
+    try {
+      const payload = { ...formData, profileType: formData.profileType || (formData.mundaneCategory ? 'mundane' : 'individual') };
+      await onSaveProfile?.(payload);
+      safeStorage.set('astroFormData', payload);
+      const cleanKey = (geminiKey || '').trim();
+      safeStorage.set('geminiApiKey', cleanKey);
+      try {
+        localStorage.setItem('geminiApiKey', cleanKey);
+        localStorage.setItem('gemini_api_key', cleanKey);
+      } catch (err) {}
+      window.dispatchEvent(new CustomEvent('gemini_api_key_updated', { detail: cleanKey }));
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleSaveAndBack = async () => {
+    if (!formData || !formData.name || !formData.dob) return;
+
+    setIsSaving(true);
+    try {
+      const payload = { ...formData, profileType: formData.profileType || (formData.mundaneCategory ? 'mundane' : 'individual') };
+      await onSaveProfile?.(payload);
+      safeStorage.set('astroFormData', payload);
+      const cleanKey = (geminiKey || '').trim();
+      safeStorage.set('geminiApiKey', cleanKey);
+      try {
+        localStorage.setItem('geminiApiKey', cleanKey);
+        localStorage.setItem('gemini_api_key', cleanKey);
+      } catch (err) {}
+      window.dispatchEvent(new CustomEvent('gemini_api_key_updated', { detail: cleanKey }));
+      if (typeof onStartApp === 'function') {
+        try {
+          onStartApp({ formData: payload, geminiKey: cleanKey });
+        } catch (e) {
+          onStartApp();
+        }
+      }
+    } finally {
+      setIsSaving(false);
     }
   };
 
   return (
-    <div className="flex flex-col items-start justify-center min-h-screen p-6 bg-[#fdfde8] text-slate-800 rounded-xl shadow-2xl max-w-7xl mx-auto my-6 border border-slate-300 relative z-50">
-      <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center w-full gap-4 mb-4">
+    <div className="bg-[#fdfde8] border-2 border-green-800 rounded-2xl p-6 md:p-8 max-w-4xl w-full shadow-2xl relative font-sans text-slate-800 my-8">
+      <div className="flex justify-between items-center mb-6 border-b border-green-200 pb-4">
         <div className="flex gap-3 items-center">
             <LogoSVG />
             <h2 className="text-2xl font-bold font-serif text-green-800">Profile</h2>
           </div>
-        <button type="button" onClick={() => setShowHelp(true)} className="text-blue-600 hover:text-blue-800 hover:bg-blue-100 p-2 rounded-full transition-colors shadow-sm bg-white border border-blue-200" title="Quick Start Guide">
-          <HelpCircle size={20} />
-        </button>
+        <div className="flex items-center gap-2">
+          <button type="button" onClick={() => setShowHelp(true)} className="text-blue-600 hover:text-blue-800 hover:bg-blue-100 p-2 rounded-full transition-colors shadow-sm bg-white border border-blue-200" title="Quick Start Guide">
+            <HelpCircle size={20} />
+          </button>
+          {typeof onStartApp === 'function' && (
+            <button type="button" onClick={() => onStartApp?.({ formData: { ...formData, profileType: formData.profileType || 'individual' }, geminiKey })} className="text-slate-600 hover:text-red-600 hover:bg-red-50 p-2 rounded-full transition-colors shadow-sm bg-white border border-slate-200" title="Close Profile Manager">
+              <X size={20} />
+            </button>
+          )}
+        </div>
       </div>
       
       {showHelp ? (
@@ -295,48 +397,89 @@ const BirthForm = ({ onStartApp, savedProfiles, onSaveProfile, onDeleteProfile, 
           </div>
         </div>
       ) : null}
+      {/* PROFILE TYPE TOGGLE */}
+      <div className="w-full flex bg-slate-200 rounded-lg p-1 text-xs font-bold mb-6 max-w-md">
+        <button
+          type="button"
+          onClick={() => {
+            if (String(formData.profileType || '').toLowerCase() === 'mundane') {
+              const firstInd = dedupedProfiles.find(p => String(p.profileType || 'individual').toLowerCase() !== 'mundane');
+              setFormData(firstInd ? { ...emptyClient, ...firstInd, profileType: 'individual' } : { ...emptyClient, profileType: 'individual' });
+            } else {
+              setFormData({ ...formData, profileType: 'individual' });
+            }
+          }}
+          className={`flex-1 py-2 rounded-md transition-all ${
+            (formData.profileType || 'individual') === 'individual'
+              ? 'bg-amber-600 text-white shadow'
+              : 'text-slate-600 hover:bg-slate-300'
+          }`}
+        >
+          👤 Individual Profile
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (String(formData.profileType || '').toLowerCase() !== 'mundane') {
+              const firstMun = dedupedProfiles.find(p => String(p.profileType || 'individual').toLowerCase() === 'mundane');
+              setFormData(firstMun ? { ...emptyClient, ...firstMun, profileType: 'mundane' } : { ...emptyClient, profileType: 'mundane', category: 'Mundane' });
+            } else {
+              setFormData({ ...formData, profileType: 'mundane', category: 'Mundane' });
+            }
+          }}
+          className={`flex-1 py-2 rounded-md transition-all ${
+            (formData.profileType || 'individual') === 'mundane'
+              ? 'bg-amber-600 text-white shadow'
+              : 'text-slate-600 hover:bg-slate-300'
+          }`}
+        >
+          🌐 Mundane / Event
+        </button>
+      </div>
 
-      <form onSubmit={(e) => e.preventDefault()} className="w-full grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6 xl:gap-8 items-start xl:items-stretch">
+      <form onSubmit={handleSubmit} className="w-full grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6 xl:gap-8 items-start xl:items-stretch">
         <div className="space-y-4 h-full">
-          <div className="bg-blue-50 p-3 rounded-lg border border-blue-200">
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="flex items-center gap-1.5 text-[10px] font-bold text-blue-800 uppercase"><Key size={12}/> Gemini API Key</label>
-              <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer" className="text-[9px] font-bold text-blue-600 hover:text-blue-800 underline bg-blue-100 px-1.5 py-0.5 rounded transition-colors">Get Free Key Here ↗</a>
-            </div>
-          <input type="password" value={geminiKey} onChange={e => setGeminiKey(e.target.value)} placeholder="Paste AIzaSy..." className="w-full p-2 border border-blue-200 rounded text-sm bg-white outline-none focus:border-blue-500 shadow-inner" />
-        </div>
-
-        {savedProfiles.length > 0 ? (
-          <div className="bg-slate-100 p-3 rounded border border-slate-300">
-            <label className="text-xs text-slate-600 mb-2 font-bold flex items-center justify-between w-full">
-              <span className="flex items-center gap-1"><Cloud size={14} className="text-blue-500"/> SAVED CLOUD PROFILES</span>
-              <button type="button" onClick={handleNewClient} className="text-blue-600 hover:text-blue-800 bg-blue-100 px-2 py-0.5 rounded shadow-sm transition-colors">
-                + New
+          {/* SAVED CLOUD PROFILES & NEW BUTTON */}
+        <div className="bg-blue-50/50 p-4 rounded-xl border border-blue-100 mb-2">
+          <div className="flex flex-col gap-2">
+            <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center justify-between">
+              <span className="flex items-center gap-1">
+                <Cloud size={14} className="text-blue-600" />
+                <span>Saved Cloud Profiles</span>
+              </span>
+              <button 
+                type="button" 
+                onClick={handleNewClient}
+                className="bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1 rounded text-xs font-bold transition-all shadow-sm flex items-center gap-1"
+              >
+                <Plus size={12} /> New
               </button>
             </label>
 
-            {/* NEW SEARCH BOX */}
-            <input 
-              type="text" 
-              placeholder="🔍 Search names..." 
-              value={profileSearch}
-              onChange={(e) => setProfileSearch(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
-              className="w-full mb-2 p-1.5 text-xs bg-white border border-slate-300 rounded focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none transition-all"
-            />
-
-            <div className="flex gap-2 items-center">
-            <select className="flex-1 p-2 bg-white rounded border border-slate-300 focus:border-green-500 outline-none text-sm shadow-sm font-bold text-green-900" onChange={handleClientSelect} value="-1">
-              <option value="-1" disabled>-- Select a Profile --</option>
-              {savedProfiles.map((client) => {
-                if (!client || !client.name) return null;
-                if (profileSearch && !client.name.toLowerCase().includes(profileSearch.toLowerCase())) return null;
-                return <option key={client.id} value={client.id}>{String(client.name)}</option>;
-              })}
-            </select>
-            <button type="button" onClick={handleDeleteClient} className="p-2 bg-red-100 text-red-600 hover:bg-red-200 border border-red-200 rounded shadow-sm transition-colors" title="Delete Profile">
-              🗑️
-            </button>
+            <div className="flex gap-2 items-center w-full">
+              <SearchableDropdown
+                options={dedupedProfiles}
+                value={formData.id || generateProfileId(formData)}
+                onChange={(selectedId) => {
+                  const selected = dedupedProfiles.find(profile => profile.id === selectedId || generateProfileId(profile) === selectedId);
+                  if (selected) {
+                    const normalizedSelected = normalizeProfile(selected);
+                    setFormData({
+                      ...emptyClient,
+                      ...normalizedSelected,
+                      profileType: normalizedSelected.profileType || 'individual',
+                      category: normalizedSelected.category || (normalizedSelected.profileType === 'mundane' ? 'Mundane' : 'Family')
+                    });
+                  }
+                }}
+                placeholder="-- Select a Profile --"
+                variant="form"
+                groupByCategory={true}
+                className="flex-1"
+              />
+              <button type="button" onClick={handleDeleteClient} className="p-2.5 bg-red-100 text-red-600 hover:bg-red-200 border border-red-200 rounded-lg shadow-sm transition-colors" title="Delete Profile">
+                🗑️
+              </button>
             
   <button
   type="button"
@@ -352,114 +495,148 @@ const BirthForm = ({ onStartApp, savedProfiles, onSaveProfile, onDeleteProfile, 
 </button>
             </div>
           </div>
-        ) : null}
-
-        <div className="grid grid-cols-3 gap-2">
-          <div className="col-span-2">
-            <label className="block text-xs text-slate-600 mb-1 font-bold">FULL NAME</label>
-            <input type="text" value={formData.name || ''} className="w-full p-2 bg-white rounded border border-slate-300 focus:border-green-500 outline-none text-sm shadow-inner" required onChange={e => setFormData({...formData, name: e.target.value})} />
-          </div>
-          <div>
-            <label className="block text-xs text-slate-600 mb-1 font-bold">GENDER</label>
-            <select value={formData.gender || 'Unknown'} onChange={e => setFormData({...formData, gender: e.target.value})} className="w-full p-2 bg-white rounded border border-slate-300 focus:border-green-500 outline-none text-sm cursor-pointer">
-              <option value="Male">Male</option>
-              <option value="Female">Female</option>
-              <option value="Unknown">Unknown</option>
-            </select>
-          </div>
         </div>
-
-        <div className="bg-[#f0f9ff] p-3 rounded-lg border border-blue-200 space-y-3">
-          <div>
-            <label className="block text-xs font-bold text-blue-900 uppercase mb-1">Category / Group Tag</label>
-            <select 
-              value={formData.category || 'Family'} 
-              onChange={e => {
-                const cat = e.target.value;
-                setFormData({
-                  ...formData,
-                  category: cat
-                });
-              }}
-              className="w-full p-2 bg-white rounded border border-blue-200 outline-none text-sm font-semibold text-blue-955 cursor-pointer"
-            >
-              <option value="Family">👨‍👩‍👧‍👦 Family</option>
-              <option value="Friend">🤝 Friend</option>
-              <option value="Patient">🩺 Patient</option>
-              <option value="Facebook">🌐 Facebook / Social</option>
-              <option value="Client">💼 Client</option>
-              <option value="Other">❓ Other</option>
-            </select>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2 pt-1 border-t border-blue-100">
-            <div>
-              <label className="block text-[10px] font-bold text-blue-800 uppercase mb-1">
-                {formData.category === 'Family' ? 'Family Group / Head' : 'Group / Head Profile'}
-              </label>
-              <select
-                value={formData.familyHeadId || ''}
-                onChange={e => setFormData({ ...formData, familyHeadId: e.target.value })}
-                className="w-full p-1.5 bg-white rounded border border-blue-200 outline-none text-xs text-slate-800 cursor-pointer"
-              >
-                <option value="">
-                  {formData.category === 'Family' ? '-- None (Is Family Head) --' : '-- None (Is Group Head) --'}
-                </option>
-                {savedProfiles
-                  .filter(p => p && p.name && (!p.familyHeadId || p.familyHeadId === p.id) && p.id !== formData.id)
-                  .map(head => (
-                    <option key={head.id} value={head.id}>{head.name}</option>
-                  ))
-                }
-              </select>
+        {(formData.profileType || 'individual') === 'individual' ? (
+          <>
+            <div className="grid grid-cols-3 gap-2">
+              <div className="col-span-2">
+                <label className="block text-xs text-slate-600 mb-1 font-bold">FULL NAME</label>
+                <input type="text" value={formData.name || ''} className="w-full p-2 bg-white rounded border border-slate-300 focus:border-green-500 outline-none text-sm shadow-inner" required onChange={e => setFormData({...formData, name: e.target.value})} />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-600 mb-1 font-bold">GENDER</label>
+                <select value={formData.gender || 'Unknown'} onChange={e => setFormData({...formData, gender: e.target.value})} className="w-full p-2 bg-white rounded border border-slate-300 focus:border-green-500 outline-none text-sm cursor-pointer">
+                  <option value="Male">Male</option>
+                  <option value="Female">Female</option>
+                  <option value="Unknown">Unknown</option>
+                </select>
+              </div>
             </div>
 
-            <div>
-              <label className="block text-[10px] font-bold text-blue-800 uppercase mb-1">
-                {formData.category === 'Family' ? 'Relationship to Head' : 'Relationship / Role'}
-              </label>
-              <select
-                value={formData.relationship || ''}
-                onChange={e => setFormData({ ...formData, relationship: e.target.value })}
-                disabled={!formData.familyHeadId}
-                className="w-full p-1.5 bg-white rounded border border-blue-200 outline-none text-xs text-slate-800 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-              >
-                <option value="">-- Select Role --</option>
-                <optgroup label="Family / Relatives">
-                  <option value="Spouse">Spouse</option>
-                  <option value="Father">Father</option>
-                  <option value="Mother">Mother</option>
-                  <option value="Son">Son</option>
-                  <option value="Daughter">Daughter</option>
-                  <option value="Daughter-in-law">Daughter-in-law</option>
-                  <option value="Son-in-law">Son-in-law</option>
-                  <option value="Brother">Brother</option>
-                  <option value="Sister">Sister</option>
-                  <option value="Grandchild">Grandchild</option>
-                  <option value="Relative">Relative</option>
-                </optgroup>
-                <optgroup label="Social / Professional">
-                  <option value="Friend">Friend</option>
-                  <option value="Colleague">Colleague</option>
-                  <option value="Neighbor">Neighbor</option>
-                  <option value="Classmate">Classmate</option>
-                  <option value="Patient">Patient</option>
-                  <option value="Client">Client</option>
-                  <option value="Partner">Partner</option>
-                  <option value="Referral">Referral</option>
-                  <option value="Social Contact">Social Contact</option>
-                  <option value="Online Friend">Online Friend</option>
-                  <option value="Follower">Follower</option>
-                  <option value="Vendor">Vendor</option>
-                  <option value="Consultant">Consultant</option>
-                  <option value="Associate">Associate</option>
-                </optgroup>
-                <option value="Other">Other</option>
-              </select>
-            </div>
-          </div>
+            <div className="bg-[#f0f9ff] p-3 rounded-lg border border-blue-200 space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-blue-900 uppercase mb-1">Category / Group Tag</label>
+                <select 
+                  value={formData.category || 'Family'} 
+                  onChange={e => {
+                    const cat = e.target.value;
+                    setFormData({
+                      ...formData,
+                      category: cat
+                    });
+                  }}
+                  className="w-full p-2 bg-white rounded border border-blue-200 outline-none text-sm font-semibold text-blue-955 cursor-pointer"
+                >
+                  <option value="Family">👨‍👩‍👧‍👦 Family</option>
+                  <option value="Friend">🤝 Friend</option>
+                  <option value="Patient">🩺 Patient</option>
+                  <option value="Facebook">🌐 Facebook / Social</option>
+                  <option value="Client">💼 Client</option>
+                  <option value="Other">❓ Other</option>
+                </select>
+              </div>
 
-        </div>
+              <div className="grid grid-cols-2 gap-2 pt-1 border-t border-blue-100">
+                <div>
+                  <label className="block text-[10px] font-bold text-blue-800 uppercase mb-1">
+                    {formData.category === 'Family' ? 'Family Group / Head' : 'Group / Head Profile'}
+                  </label>
+                  <select
+                    value={formData.familyHeadId || ''}
+                    onChange={e => setFormData({ ...formData, familyHeadId: e.target.value })}
+                    className="w-full p-1.5 bg-white rounded border border-blue-200 outline-none text-xs text-slate-800 cursor-pointer"
+                  >
+                    <option value="">
+                      {formData.category === 'Family' ? '-- None (Is Family Head) --' : '-- None (Is Group Head) --'}
+                    </option>
+                    {savedProfiles
+                      .filter(p => p && p.name && (!p.familyHeadId || p.familyHeadId === p.id) && p.id !== formData.id)
+                      .map(head => (
+                        <option key={head.id} value={head.id}>{head.name}</option>
+                      ))
+                    }
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold text-blue-800 uppercase mb-1">
+                    {formData.category === 'Family' ? 'Relationship to Head' : 'Relationship / Role'}
+                  </label>
+                  <select
+                    value={formData.relationship || ''}
+                    onChange={e => setFormData({ ...formData, relationship: e.target.value })}
+                    disabled={!formData.familyHeadId}
+                    className="w-full p-1.5 bg-white rounded border border-blue-200 outline-none text-xs text-slate-800 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    <option value="">-- Select Role --</option>
+                    <optgroup label="Family / Relatives">
+                      <option value="Spouse">Spouse</option>
+                      <option value="Father">Father</option>
+                      <option value="Mother">Mother</option>
+                      <option value="Son">Son</option>
+                      <option value="Daughter">Daughter</option>
+                      <option value="Daughter-in-law">Daughter-in-law</option>
+                      <option value="Son-in-law">Son-in-law</option>
+                      <option value="Brother">Brother</option>
+                      <option value="Sister">Sister</option>
+                      <option value="Grandchild">Grandchild</option>
+                      <option value="Relative">Relative</option>
+                    </optgroup>
+                    <optgroup label="Social / Professional">
+                      <option value="Friend">Friend</option>
+                      <option value="Colleague">Colleague</option>
+                      <option value="Neighbor">Neighbor</option>
+                      <option value="Classmate">Classmate</option>
+                      <option value="Patient">Patient</option>
+                      <option value="Client">Client</option>
+                      <option value="Partner">Partner</option>
+                      <option value="Referral">Referral</option>
+                      <option value="Social Contact">Social Contact</option>
+                      <option value="Online Friend">Online Friend</option>
+                      <option value="Follower">Follower</option>
+                      <option value="Vendor">Vendor</option>
+                      <option value="Consultant">Consultant</option>
+                      <option value="Associate">Associate</option>
+                    </optgroup>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="grid grid-cols-3 gap-2">
+              <div className="col-span-2">
+                <label className="block text-xs text-slate-600 mb-1 font-bold">ENTITY / EVENT NAME</label>
+                <input type="text" value={formData.name || ''} placeholder="e.g. India Independence" className="w-full p-2 bg-white rounded border border-slate-300 focus:border-indigo-500 outline-none text-sm shadow-inner" required onChange={e => setFormData({...formData, name: e.target.value})} />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-600 mb-1 font-bold">MUNDANE TYPE</label>
+                <select value={formData.mundaneCategory || 'country'} onChange={e => setFormData({...formData, mundaneCategory: e.target.value})} className="w-full p-2 bg-white rounded border border-slate-300 focus:border-indigo-500 outline-none text-sm cursor-pointer">
+                  <option value="country">Country</option>
+                  <option value="state">State/Province</option>
+                  <option value="city">City</option>
+                  <option value="organization">Organization/Corp</option>
+                  <option value="event">Historical Event</option>
+                  <option value="other">Other</option>
+                </select>
+              </div>
+            </div>
+            
+            <div className="bg-[#f5f3ff] p-3 rounded-lg border border-indigo-200 space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-indigo-900 uppercase mb-1">Mundane Description / Context</label>
+                <textarea 
+                  placeholder="E.g., Proclamation of the republic, corporation incorporation, treaty signature..." 
+                  value={formData.description || ''} 
+                  onChange={e => setFormData({...formData, description: e.target.value})} 
+                  className="w-full p-2 bg-white rounded border border-indigo-200 outline-none text-xs text-slate-700 h-24 resize-none shadow-inner"
+                />
+              </div>
+            </div>
+          </>
+        )}
       </div>
 
       <div className="space-y-4 h-full">
@@ -550,6 +727,54 @@ const BirthForm = ({ onStartApp, savedProfiles, onSaveProfile, onDeleteProfile, 
           </div>
         </div>
 
+        {/* 🤖 GOOGLE GEMINI API KEY FIELD */}
+        <div className="bg-amber-50/80 p-3 rounded-lg border border-amber-300 shadow-sm space-y-1.5">
+          <div className="flex items-center justify-between">
+            <label className="block text-[10px] font-bold text-amber-900 uppercase flex items-center gap-1.5">
+              <Sparkles size={13} className="text-amber-600" />
+              <span>Google Gemini API Key</span>
+            </label>
+            <a
+              href="https://aistudio.google.com/app/apikey"
+              target="_blank"
+              rel="noreferrer"
+              className="text-[10px] font-bold text-amber-800 hover:text-amber-950 underline flex items-center gap-0.5"
+            >
+              Get Free Key ↗
+            </a>
+          </div>
+          <div className="relative flex items-center">
+            <input
+              type={showGeminiKey ? 'text' : 'password'}
+              placeholder="Enter Gemini Key (AIzaSy...)"
+              value={geminiKey}
+              onChange={(e) => {
+                const val = e.target.value;
+                setGeminiKey(val);
+                const trimmed = val.trim();
+                safeStorage.set('geminiApiKey', trimmed);
+                try {
+                  localStorage.setItem('geminiApiKey', trimmed);
+                  localStorage.setItem('gemini_api_key', trimmed);
+                } catch (err) {}
+                window.dispatchEvent(new CustomEvent('gemini_api_key_updated', { detail: trimmed }));
+              }}
+              className="w-full p-2 pr-9 bg-white rounded border border-amber-300 focus:border-amber-600 focus:ring-1 focus:ring-amber-500 outline-none text-xs font-mono shadow-inner text-slate-800"
+            />
+            <button
+              type="button"
+              onClick={() => setShowGeminiKey(!showGeminiKey)}
+              className="absolute right-2 text-slate-400 hover:text-slate-600 p-1 transition-colors"
+              title={showGeminiKey ? "Hide API Key" : "Show API Key"}
+            >
+              {showGeminiKey ? <EyeOff size={15} /> : <Eye size={15} />}
+            </button>
+          </div>
+          <p className="text-[9px] text-amber-800/80 leading-tight">
+            Enables Ask Parashari AI, Relationship Counseling, Medical AI, & Predictions. Stored locally.
+          </p>
+        </div>
+
         <div className="bg-indigo-50 p-3 rounded-lg border border-indigo-200 shadow-inner">
           <button type="button" onClick={() => setShowAdvancedCtx(!showAdvancedCtx)} className="w-full flex justify-between items-center text-[10px] font-bold text-indigo-800 uppercase hover:text-indigo-600 transition-colors">
             <span className="flex items-center gap-1.5"><Cpu size={14}/> Optional Life Context (For Smarter AI)</span><span className="text-lg leading-none">{showAdvancedCtx ? '−' : '+'}</span>
@@ -568,8 +793,13 @@ const BirthForm = ({ onStartApp, savedProfiles, onSaveProfile, onDeleteProfile, 
         </div>
 
         <div className="mt-6 flex gap-3">
-          <button type="button" onClick={handleSaveOnly} className="w-full bg-green-700 hover:bg-green-800 text-white font-bold py-3 px-4 rounded shadow-md transition-colors text-sm uppercase tracking-wider font-serif">
-            {savedProfiles?.some(profile => profile.id === generateProfileId(formData)) ? "Save / Update" : "Save to Cloud"}
+          <button
+            type="button"
+            onClick={handleSaveOnly}
+            disabled={isSaving}
+            className={`w-full bg-green-700 hover:bg-green-800 text-white font-bold py-3 px-4 rounded shadow-md transition-colors text-sm uppercase tracking-wider font-serif ${isSaving ? 'opacity-70 cursor-not-allowed' : ''}`}
+          >
+            {isSaving ? 'Saving...' : (savedProfiles?.some(profile => profile.id === generateProfileId(formData)) ? 'Save / Update' : 'Save to Cloud')}
           </button>
         </div>
       </div>
@@ -598,15 +828,20 @@ const ProfileLibrary = ({ savedProfiles, onSaveProfile, onDeleteProfile, onLoadP
 
   const handleChange = (key, value) => setEditProfile(prev => ({ ...prev, [key]: value }));
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!editProfile?.name || !editProfile?.dob) return;
-    onSaveProfile(editProfile);
+    const payload = normalizeProfile({
+      ...editProfile,
+      profileType: editProfile.profileType || 'individual'
+    });
+    await onSaveProfile(payload);
+    setEditProfile(payload);
   };
 
   const handleDelete = () => {
     if (!editProfile?.name || !editProfile?.dob) return;
     onDeleteProfile(editProfile);
-    const remaining = savedProfiles.filter(p => p.id !== editProfile.id);
+    const remaining = savedProfiles.filter(p => !isSameProfile(p, editProfile));
     setEditProfile(remaining.length > 0 ? { ...remaining[0] } : emptyClient);
   };
 
@@ -707,19 +942,77 @@ const ProfileLibrary = ({ savedProfiles, onSaveProfile, onDeleteProfile, onLoadP
 };
 
 // ==========================================
+// CHART METADATA & DIVISIONAL DEFINITIONS
+// ==========================================
+const CHART_METADATA = {
+  natal: { id: 'natal', short: 'D1', title: 'Natal (D1)', southTitle: 'Rasi (D1)', group: 'Primary Charts', desc: 'Rashi / Birth Chart' },
+  transit: { id: 'transit', short: 'Transit', title: 'Current Transit', southTitle: 'Gochar Transit', group: 'Primary Charts', desc: 'Realtime Planetary Transits' },
+  moon: { id: 'moon', short: 'Chandra', title: 'Moon Chart', southTitle: 'Chandra Lagna', group: 'Primary Charts', desc: 'Chandra Kundali (Moon as Lagna)' },
+  bhav_vedic: { id: 'bhav_vedic', short: 'Bhav (Vedic)', title: 'Vedic Bhava Chalit', southTitle: 'Vedic Bhava Chalit', group: 'Bhava Chalit Charts', desc: 'Equal houses centered on the Lagna (15° on either side)' },
+  bhav_kp: { id: 'bhav_kp', short: 'Bhav (KP)', title: 'KP Cuspal Bhava Chalit', southTitle: 'KP Cuspal Bhava Chalit', group: 'Bhava Chalit Charts', desc: 'Placidus Unequal Cusps (KP System)' },
+  sav: { id: 'sav', short: 'SAV', title: 'Sarvashtakavarga', southTitle: 'Ashtakavarga (SAV)', group: 'Primary Charts', desc: 'House Strengths & Bindus' },
+  prashna: { id: 'prashna', short: 'Prashna', title: 'Prashna Chart', southTitle: 'Prashna (Horary)', group: 'Primary Charts', desc: 'Horary Query Kundali' },
+
+  d9: { id: 'd9', short: 'D9', title: 'Navamsha (D9)', southTitle: 'Navamsha (D9)', group: 'Core Divisional Charts', desc: 'Spouse, Dharma & Inner Destiny' },
+  d10: { id: 'd10', short: 'D10', title: 'Dashamsha (D10)', southTitle: 'Dashamsha (D10)', group: 'Core Divisional Charts', desc: 'Career, Profession & Status' },
+  d7: { id: 'd7', short: 'D7', title: 'Saptamsha (D7)', southTitle: 'Saptamsha (D7)', group: 'Core Divisional Charts', desc: 'Children, Lineage & Progeny' },
+  d6: { id: 'd6', short: 'D6', title: 'Shashthamsha (D6)', southTitle: 'Shashthamsha (D6)', group: 'Core Divisional Charts', desc: 'Health, Debts & Obstacles' },
+
+  d2: { id: 'd2', short: 'D2', title: 'Hora (D2)', southTitle: 'Hora (D2)', group: 'Shodashvarga & Higher', desc: 'Wealth & Treasury' },
+  d3: { id: 'd3', short: 'D3', title: 'Drekkana (D3)', southTitle: 'Drekkana (D3)', group: 'Shodashvarga & Higher', desc: 'Siblings, Courage & Initiative' },
+  d4: { id: 'd4', short: 'D4', title: 'Chaturthamsha (D4)', southTitle: 'Chaturthamsha (D4)', group: 'Shodashvarga & Higher', desc: 'Fortune, Home & Fixed Assets' },
+  d11: { id: 'd11', short: 'D11', title: 'Rudramsha (D11)', southTitle: 'Rudramsha (D11)', group: 'Shodashvarga & Higher', desc: 'Gains, Victory & Challenges' },
+  d12: { id: 'd12', short: 'D12', title: 'Dwadashamsha (D12)', southTitle: 'Dwadashamsha (D12)', group: 'Shodashvarga & Higher', desc: 'Parents & Ancestral Lineage' },
+  d16: { id: 'd16', short: 'D16', title: 'Shodashamsha (D16)', southTitle: 'Shodashamsha (D16)', group: 'Shodashvarga & Higher', desc: 'Vehicles, Travel & Luxuries' },
+  d20: { id: 'd20', short: 'D20', title: 'Vimshamsha (D20)', southTitle: 'Vimshamsha (D20)', group: 'Shodashvarga & Higher', desc: 'Spiritual Progress & Worship' },
+  d24: { id: 'd24', short: 'D24', title: 'Chaturvimshamsha (D24)', southTitle: 'Chaturvimshamsha (D24)', group: 'Shodashvarga & Higher', desc: 'Higher Learning & Intellect' },
+  d27: { id: 'd27', short: 'D27', title: 'Saptavimshamsha (D27)', southTitle: 'Saptavimshamsha (D27)', group: 'Shodashvarga & Higher', desc: 'Core Strengths & Vitality' },
+  d30: { id: 'd30', short: 'D30', title: 'Trimshamsha (D30)', southTitle: 'Trimshamsha (D30)', group: 'Shodashvarga & Higher', desc: 'Misfortunes, Evils & Arishta' },
+  d60: { id: 'd60', short: 'D60', title: 'Shashtiamsha (D60)', southTitle: 'Shashtiamsha (D60)', group: 'Shodashvarga & Higher', desc: 'Past Life Karma & Micro-destiny' }
+};
+
+const CHART_PRESETS = [
+  { label: '🌟 D1 + Transit | D9 + D10', value: ['natal', 'transit', 'd9', 'd10'], desc: 'Parashari Core' },
+  { label: '🏠 D1 + Vedic Bhav | D9 + D10', value: ['natal', 'bhav_vedic', 'd9', 'd10'], desc: 'Natal & Vedic Bhava' },
+  { label: '🎯 D1 + KP Bhav | D9 + D10', value: ['natal', 'bhav_kp', 'd9', 'd10'], desc: 'Natal & KP Bhava' },
+  { label: '📐 D1 + Vedic Bhav | KP Bhav + D9', value: ['natal', 'bhav_vedic', 'bhav_kp', 'd9'], desc: 'Dual Bhava Chalit' },
+  { label: '🌙 D1 + Moon | D9 + D10', value: ['natal', 'moon', 'd9', 'd10'], desc: 'Natal & Lunar' },
+  { label: '💼 D1 + D9 | D10 + D6', value: ['natal', 'd9', 'd10', 'd6'], desc: 'Destiny & Career' },
+  { label: '💰 D1 + D2 | D9 + D11', value: ['natal', 'd2', 'd9', 'd11'], desc: 'Wealth & Gains' },
+  { label: '⚡ D1 + Transit | SAV + D9', value: ['natal', 'transit', 'sav', 'd9'], desc: 'Transit & Ashtakavarga' },
+  { label: '🔮 D1 + Transit | Prashna + D9', value: ['natal', 'transit', 'prashna', 'd9'], desc: 'Horary & Transit' },
+  { label: '👨‍👩‍👧 D1 + D7 | D9 + D12', value: ['natal', 'd7', 'd9', 'd12'], desc: 'Family & Progeny' },
+  { label: '🧘 D1 + D9 | D20 + D60', value: ['natal', 'd9', 'd20', 'd60'], desc: 'Spiritual & Karma' }
+];
+
+const normalizeChartLongitude = (longitude) => ((longitude % 360) + 360) % 360;
+
+const getHouseFromCusps = (longitude, cusps) => {
+  if (!Number.isFinite(longitude)) return null;
+  const degree = normalizeChartLongitude(longitude);
+  for (let house = 1; house <= 12; house++) {
+    const start = cusps[house];
+    const end = cusps[house === 12 ? 1 : house + 1];
+    if (start < end ? degree >= start && degree < end : degree >= start || degree < end) {
+      return house;
+    }
+  }
+  return 1;
+};
+
+// ==========================================
 // TRADITIONAL CHARTS & SAV CHARTS
 // ==========================================
 const handleChartPlanetClick = (p, lagnaIndex, onSymbolClick, chartType, allPlanetsInChart, avData) => {
     const rasiIndex = p.rasiIndex;
-    const houseNum = ((rasiIndex - (isNaN(lagnaIndex) ? 0 : lagnaIndex) + 12) % 12) + 1;
+    const houseNum = p.bhavaHouse || ((rasiIndex - (isNaN(lagnaIndex) ? 0 : lagnaIndex) + 12) % 12) + 1;
     const rashiName = String(safeStr(AstroEngine.SIDEREAL_RASIS[rasiIndex], ' ('));
     
-    const chartLabels = { 'd9': 'Navamsha (D9)', 'd10': 'Dashamsha (D10)', 'd6': 'Shashthamsha (D6)', 'd20': 'Vimshamsha (D20)', 'natal': 'Natal (D1)', 'transit': 'Current Transit' };
-    const titleLabel = chartLabels[chartType] || 'Natal';
+    const titleLabel = CHART_METADATA[chartType]?.title || 'Natal (D1)';
     let subtitleText = `House ${houseNum}`;
     
-    if (chartType === 'natal' || chartType === 'transit') {
-        const safeDeg = (p.fullDegree % 360 + 360) % 360; 
+    if (chartType === 'natal' || chartType === 'transit' || chartType === 'moon' || chartType === 'bhav_vedic' || chartType === 'bhav_kp') {
+        const safeDeg = (((p.fullDegree !== undefined ? p.fullDegree : 0) % 360) + 360) % 360; 
         const nakExact = safeDeg / (40 / 3);
         const nakIndex = Math.floor(nakExact);
         const nakName = String(safeStr(AstroEngine.NAKSHATRAS[nakIndex], ','));
@@ -730,8 +1023,11 @@ const handleChartPlanetClick = (p, lagnaIndex, onSymbolClick, chartType, allPlan
     const isRetroUI = p.isRetro && p.planet !== 'Rahu' && p.planet !== 'Ketu';
     if (isRetroUI) subtitleText += ' • Retrograde';
 
+    const isChalit = chartType === 'bhav_vedic' || chartType === 'bhav_kp';
+    const locationStr = isChalit ? `Bhava ${houseNum} (${rashiName})` : rashiName;
+
     onSymbolClick({
-        title: `${p.planet} ${isRetroUI ? '(℞)' : ''} in ${rashiName}`,
+        title: `${p.planet} ${isRetroUI ? '(℞)' : ''} in ${locationStr}`,
         subtitle: `${titleLabel} • ${subtitleText}`,
         text: AstroEngine.VEDIC_LORE.planets[p.planet] || 'Vedic Significance',
         promptData: { type: chartType, planet: p.planet, rashi: rashiName, house: houseNum, isRetro: p.isRetro, rasiIndex: p.rasiIndex, chartPlanets: allPlanetsInChart, avData: avData }
@@ -751,10 +1047,9 @@ const handleAVClick = (rasiIndex, lagnaIndex, onSymbolClick) => {
 
 const handleChartHouseClick = (houseNum, rasiIndex, lagnaIndex, onSymbolClick, chartType, allPlanetsInChart, avData) => {
     const rashiName = String(safeStr(AstroEngine.SIDEREAL_RASIS[rasiIndex], ' ('));
-    const chartLabels = { 'd9': 'Navamsha (D9)', 'd10': 'Dashamsha (D10)', 'd6': 'Shashthamsha (D6)', 'd20': 'Vimshamsha (D20)', 'natal': 'Natal (D1)', 'transit': 'Current Transit' };
-    const titleLabel = chartLabels[chartType] || 'Natal';
+    const titleLabel = CHART_METADATA[chartType]?.title || 'Natal (D1)';
     const housePlanets = Array.isArray(allPlanetsInChart) 
-      ? allPlanetsInChart.filter(p => p && p.rasiIndex === rasiIndex).map(p => p.planet)
+      ? allPlanetsInChart.filter(p => p && (chartType === 'bhav_vedic' || chartType === 'bhav_kp' ? p.bhavaHouse === houseNum : p.rasiIndex === rasiIndex)).map(p => p.planet)
       : [];
     const planetsStr = housePlanets.length > 0 ? `Planets in this house: ${housePlanets.join(', ')}.` : 'No planets reside in this house.';
     const houseLore = AstroEngine.VEDIC_LORE.houses[houseNum - 1] || 'Astrological House Significance';
@@ -763,24 +1058,99 @@ const handleChartHouseClick = (houseNum, rasiIndex, lagnaIndex, onSymbolClick, c
         title: `House ${houseNum} (${rashiName})`,
         subtitle: `${titleLabel} • ${planetsStr}`,
         text: `Vedic Significance of House ${houseNum}: ${houseLore}`,
-        promptData: { type: 'house', house: houseNum, rashi: rashiName, rasiIndex: rasiIndex, chartPlanets: allPlanetsInChart, avData: avData, chartLabel: titleLabel, lagnaIndex: lagnaIndex }
+        promptData: { type: 'house', placementType: chartType, house: houseNum, rashi: rashiName, rasiIndex: rasiIndex, chartPlanets: allPlanetsInChart, avData: avData, chartLabel: titleLabel, lagnaIndex: lagnaIndex }
     });
 };
 
-const SouthIndianChart = ({ planets, lagnaIndex, onSymbolClick, chartType, viewMode, avData }) => {
+const getPlanetDegreeInfo = (p) => {
+  if (!p) return null;
+
+  let deg = p.rasiDegrees;
+  let fullDeg = p.fullDegree ?? p.longitude ?? p.l;
+
+  if (deg === undefined || deg === null || isNaN(deg)) {
+    if (typeof fullDeg === 'number' && !isNaN(fullDeg)) {
+      deg = ((fullDeg % 360 + 360) % 360) % 30;
+    }
+  }
+
+  if (deg === undefined || deg === null || isNaN(deg)) {
+    return {
+      name: p.planet || p.name || 'Planet',
+      degFormatted: '',
+      fullStr: p.planet || p.name || 'Planet',
+      nakStr: '',
+      rasiName: ''
+    };
+  }
+
+  const safeDeg = (deg % 30 + 30) % 30;
+  const degFloor = Math.floor(safeDeg);
+  const minutes = Math.floor((safeDeg - degFloor) * 60);
+  const seconds = Math.floor((((safeDeg - degFloor) * 60) - minutes) * 60);
+  const degFormatted = `${degFloor}° ${String(minutes).padStart(2, '0')}' ${String(seconds).padStart(2, '0')}"`;
+
+  let nakStr = '';
+  if (typeof fullDeg === 'number' && !isNaN(fullDeg)) {
+    const safeFull = (fullDeg % 360 + 360) % 360;
+    const nakIndex = Math.floor((safeFull * 27) / 360) % 27;
+    const pada = Math.floor(((safeFull * 27 / 360) % 1) * 4) + 1;
+    const rawNak = AstroEngine?.NAKSHATRAS?.[nakIndex];
+    const nakName = rawNak ? String(rawNak).split(',')[0].trim() : '';
+    if (nakName) {
+      nakStr = `${nakName} P${pada}`;
+    }
+  }
+
+  const rasiIdx = p.rasiIndex !== undefined ? p.rasiIndex : (typeof fullDeg === 'number' ? Math.floor(((fullDeg % 360 + 360) % 360) / 30) : undefined);
+  const rasiName = rasiIdx !== undefined && AstroEngine?.SIDEREAL_RASIS?.[rasiIdx] ? safeStr(AstroEngine.SIDEREAL_RASIS[rasiIdx], ' ') : '';
+  const retroStr = p.isRetro && p.planet !== 'Rahu' && p.planet !== 'Ketu' ? ' (℞)' : '';
+  const name = p.planet || p.name || 'Planet';
+
+  const fullStr = `${name}${retroStr}: ${degFormatted}${rasiName ? ` in ${rasiName}` : ''}${nakStr ? ` • ${nakStr}` : ''}`;
+
+  return {
+    name,
+    retroStr,
+    degFormatted,
+    rasiName,
+    nakStr,
+    fullStr
+  };
+};
+
+const SouthIndianChart = ({ planets, lagnaIndex, lagnaDegree, onSymbolClick, chartType, viewMode, avData, onHouseContextMenu, onPlanetContextMenu, customSize, customTitle }) => {
     const grid = [
       { rasi: 11, col: 1, row: 1 }, { rasi: 0, col: 2, row: 1 }, { rasi: 1, col: 3, row: 1 }, { rasi: 2, col: 4, row: 1 },
       { rasi: 10, col: 1, row: 2 }, { rasi: 3, col: 4, row: 2 },
       { rasi: 9, col: 1, row: 3 },  { rasi: 4, col: 4, row: 3 },
       { rasi: 8, col: 1, row: 4 },  { rasi: 7, col: 2, row: 4 }, { rasi: 6, col: 3, row: 4 }, { rasi: 5, col: 4, row: 4 }
     ];
-    const chartTitles = { 'd9': 'Navamsha', 'd10': 'Dashamsha', 'd6': 'Shashthamsha', 'd20': 'Vimshamsha', 'natal': 'Rasi Chart', 'sav': 'Ashtakavarga' };
+    const displayTitle = customTitle || (viewMode === 'sav' ? 'Ashtakavarga' : (CHART_METADATA[chartType]?.southTitle || CHART_METADATA[chartType]?.title || chartType?.toUpperCase() || 'Rasi Chart'));
+    const isBhavaChalit = chartType === 'bhav_vedic' || chartType === 'bhav_kp';
+
+    const hasLagnaDeg = typeof lagnaDegree === 'number' && !isNaN(lagnaDegree);
+    let lagnaFormatted = '', lagnaRasiName = '', lagnaNakStr = '';
+    if (hasLagnaDeg) {
+      const safeDeg = (lagnaDegree % 360 + 360) % 360;
+      const rasiDegrees = safeDeg % 30;
+      const degFloor = Math.floor(rasiDegrees);
+      const minutes = Math.floor((rasiDegrees - degFloor) * 60);
+      const seconds = Math.floor((((rasiDegrees - degFloor) * 60) - minutes) * 60);
+      lagnaFormatted = `${degFloor}° ${String(minutes).padStart(2, '0')}' ${String(seconds).padStart(2, '0')}"`;
+      const rIdx = lagnaIndex !== null && lagnaIndex !== undefined ? lagnaIndex : Math.floor(safeDeg / 30);
+      lagnaRasiName = AstroEngine?.SIDEREAL_RASIS?.[rIdx] ? safeStr(AstroEngine.SIDEREAL_RASIS[rIdx], ' ') : '';
+      const nakIdx = Math.floor((safeDeg * 27) / 360) % 27;
+      const pada = Math.floor(((safeDeg * 27 / 360) % 1) * 4) + 1;
+      const nakName = AstroEngine?.NAKSHATRAS?.[nakIdx] ? String(AstroEngine.NAKSHATRAS[nakIdx]).split(',')[0].trim() : '';
+      if (nakName) lagnaNakStr = `${nakName} P${pada}`;
+    }
 
     return (
-      <div className="w-[300px] h-[300px] xl:w-[400px] xl:h-[400px] grid grid-cols-4 grid-rows-4 border-2 border-amber-800 bg-[#fdfde8] shadow-lg shrink-0">
-         <div className="col-start-2 col-end-4 row-start-2 row-end-4 flex flex-col items-center justify-center text-center p-4 border border-amber-800/20 bg-[#fbfbf0]">
-            <h3 className="font-serif font-bold text-amber-900 text-lg md:text-xl">{viewMode === 'sav' ? chartTitles['sav'] : String(chartTitles[chartType] || chartTitles['natal'])}</h3>
-            <p className="text-[10px] text-amber-700 font-bold uppercase tracking-widest mt-1">South Indian</p>
+      <div className={`grid grid-cols-4 grid-rows-4 border-2 border-amber-800 bg-[#fdfde8] shadow-lg shrink-0 overflow-visible ${customSize || "w-[270px] h-[270px] sm:w-[290px] sm:h-[290px] md:w-[310px] md:h-[310px] xl:w-[340px] xl:h-[340px] max-w-full"}`}>
+         <div className="col-start-2 col-end-4 row-start-2 row-end-4 flex flex-col items-center justify-center text-center p-2 border border-amber-800/20 bg-[#fbfbf0]">
+            <h3 className="font-serif font-bold text-amber-900 text-sm md:text-base leading-tight">{displayTitle}</h3>
+            <p className="text-[9px] text-amber-700 font-bold uppercase tracking-widest mt-0.5">South Indian</p>
          </div>
          {grid.map(cell => {
             const isLagna = lagnaIndex === cell.rasi;
@@ -789,15 +1159,36 @@ const SouthIndianChart = ({ planets, lagnaIndex, onSymbolClick, chartType, viewM
                <div 
                   key={`si-${cell.rasi}`} 
                   style={{ gridColumnStart: cell.col, gridRowStart: cell.row }} 
-                  className="border border-amber-800/30 p-1 flex flex-col relative overflow-hidden bg-white cursor-pointer hover:bg-amber-50/40 transition-colors"
+                  className="border border-amber-800/30 p-1 flex flex-col relative overflow-visible bg-white cursor-pointer hover:bg-amber-50/40 transition-colors"
                   onClick={() => {
                       if (viewMode !== 'sav') {
                           handleChartHouseClick(houseNum, cell.rasi, lagnaIndex, onSymbolClick, chartType, planets, avData);
                       }
                   }}
+                  onContextMenu={(e) => {
+                      if (onHouseContextMenu) {
+                          e.preventDefault();
+                          onHouseContextMenu(e, houseNum, cell.rasi);
+                      }
+                  }}
                >
                   <div className="text-[9px] md:text-[10px] text-amber-800/40 font-bold absolute top-1 left-1 uppercase">{String(safeStr(AstroEngine.SIDEREAL_RASIS[cell.rasi], ' ').substring(0,3))}</div>
-                  {isLagna ? <div className="text-[10px] md:text-xs font-bold text-red-600 absolute top-1 right-1">Asc</div> : null}
+                  {isLagna ? (
+                    <div 
+                      className="text-[10px] md:text-xs font-bold text-red-600 absolute top-1 right-1 cursor-pointer group z-20"
+                      title={hasLagnaDeg ? `Ascendant: ${lagnaFormatted} in ${lagnaRasiName}` : 'Ascendant'}
+                    >
+                      Asc
+                      {hasLagnaDeg && (
+                        <div className="absolute bottom-full mb-1 right-0 hidden group-hover:flex flex-col items-center pointer-events-none z-[120] w-max bg-slate-900/95 text-white text-[9.5px] px-2 py-1 rounded-lg shadow-xl text-center leading-tight border border-red-500/50 font-sans normal-case tracking-normal font-medium backdrop-blur-xs">
+                          <span className="font-bold text-red-300">Ascendant</span>
+                          <span className="text-white font-mono font-bold mt-0.5 text-[10px]">{lagnaFormatted}</span>
+                          {lagnaRasiName && <span className="text-amber-200/90 text-[8.5px] mt-0.5">{lagnaRasiName}</span>}
+                          {lagnaNakStr && <span className="text-slate-300 text-[8px] mt-0.5">{lagnaNakStr}</span>}
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
                   
                   {viewMode !== 'sav' ? (
                      <div className="absolute bottom-0.5 right-1 text-[8px] text-amber-800/30 font-bold uppercase select-none pointer-events-none">H{houseNum}</div>
@@ -809,20 +1200,43 @@ const SouthIndianChart = ({ planets, lagnaIndex, onSymbolClick, chartType, viewM
                      </div>
                   ) : (
                      <div className="flex-1 flex flex-wrap content-center justify-center gap-1.5 md:gap-2 mt-3 z-10">
-                         {Array.isArray(planets) && planets.filter(p => p && p.rasiIndex === cell.rasi).map(p => (
-                             <span 
-                                key={`si-p-${p.planet}`} 
-                                onClick={(e) => { 
-                                    e.stopPropagation(); 
-                                    handleChartPlanetClick(p, lagnaIndex, onSymbolClick, chartType, planets, avData); 
-                                }} 
-                                className={`cursor-pointer hover:scale-125 transition-transform font-bold text-xs md:text-sm relative ${AstroEngine.PLANET_TEXT_COLORS[p.planet]}`} 
-                                title={p.planet}
-                             >
-                                {String(AstroEngine.PLANET_SHORTS[p.planet])}
-                                {p.isRetro && p.planet !== 'Rahu' && p.planet !== 'Ketu' ? <sub className="absolute -top-1 -right-1.5 text-[7px] text-red-500 font-sans">R</sub> : null}
-                             </span>
-                         ))}
+                         {Array.isArray(planets) && planets.filter(p => p && (isBhavaChalit ? p.bhavaHouse === houseNum : p.rasiIndex === cell.rasi)).map(p => {
+                             const degInfo = getPlanetDegreeInfo(p);
+                             return (
+                               <span 
+                                  key={`si-p-${p.planet}`} 
+                                  onClick={(e) => { 
+                                      e.stopPropagation(); 
+                                      handleChartPlanetClick(p, lagnaIndex, onSymbolClick, chartType, planets, avData); 
+                                  }} 
+                                  onContextMenu={(e) => {
+                                      if (onPlanetContextMenu) {
+                                          e.preventDefault();
+                                          e.stopPropagation();
+                                          onPlanetContextMenu(e, p, isBhavaChalit ? p.bhavaHouse : houseNum, cell.rasi);
+                                      }
+                                  }}
+                                  className={`cursor-pointer hover:scale-125 transition-transform font-bold text-xs md:text-sm relative group ${AstroEngine.PLANET_TEXT_COLORS[p.planet]}`} 
+                                  title={degInfo ? degInfo.fullStr : p.planet}
+                               >
+                                  {String(AstroEngine.PLANET_SHORTS[p.planet])}
+                                  {p.isRetro && p.planet !== 'Rahu' && p.planet !== 'Ketu' ? <sub className="absolute -top-1 -right-1.5 text-[7px] text-red-500 font-sans">R</sub> : null}
+
+                                  {/* FLOATING HOVER TOOLTIP */}
+                                  {degInfo && degInfo.degFormatted && (
+                                    <div className="absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 hidden group-hover:flex flex-col items-center pointer-events-none z-[120] w-max max-w-[180px] bg-slate-900/95 text-white text-[9.5px] px-2.5 py-1.5 rounded-lg shadow-2xl text-center leading-tight border border-amber-400/50 font-sans normal-case tracking-normal font-medium backdrop-blur-xs">
+                                      <div className="flex items-center gap-1 font-bold text-amber-300">
+                                        <span>{degInfo.name}</span>
+                                        {degInfo.retroStr && <span className="text-red-400 text-[8.5px]">{degInfo.retroStr}</span>}
+                                      </div>
+                                      <span className="text-white font-mono font-bold mt-0.5 text-[10px] tracking-wide">{degInfo.degFormatted}</span>
+                                      {degInfo.rasiName && <span className="text-amber-200/90 text-[8.5px] mt-0.5 font-semibold">{degInfo.rasiName}</span>}
+                                      {degInfo.nakStr && <span className="text-slate-300 text-[8px] mt-0.5">{degInfo.nakStr}</span>}
+                                    </div>
+                                  )}
+                               </span>
+                             );
+                         })}
                      </div>
                   )}
                </div>
@@ -832,37 +1246,77 @@ const SouthIndianChart = ({ planets, lagnaIndex, onSymbolClick, chartType, viewM
     )
 };
 
-const NorthIndianChart = ({ planets, lagnaIndex, onSymbolClick, chartType, viewMode, avData }) => {
+const NorthIndianChart = ({ planets, lagnaIndex, lagnaDegree, onSymbolClick, chartType, viewMode, avData, onHouseContextMenu, onPlanetContextMenu, customSize, customTitle }) => {
     const houses = [
       { h: 1, x: 50, y: 25 }, { h: 2, x: 25, y: 12.5 }, { h: 3, x: 12.5, y: 25 }, { h: 4, x: 25, y: 50 },
       { h: 5, x: 12.5, y: 75 }, { h: 6, x: 25, y: 87.5 }, { h: 7, x: 50, y: 75 }, { h: 8, x: 75, y: 87.5 },
       { h: 9, x: 87.5, y: 75 }, { h: 10, x: 75, y: 50 }, { h: 11, x: 87.5, y: 25 }, { h: 12, x: 75, y: 12.5 }
     ];
-    const chartTitles = { 'd9': 'D9', 'd10': 'D10', 'd6': 'D6', 'd20': 'D20', 'natal': 'D1', 'sav': 'SAV' };
+    const displayTitle = customTitle || (viewMode === 'sav' ? 'SAV' : (CHART_METADATA[chartType]?.short || CHART_METADATA[chartType]?.title || chartType?.toUpperCase() || 'D1'));
+    const isBhavaChalit = chartType === 'bhav_vedic' || chartType === 'bhav_kp';
+
+    const hasLagnaDeg = typeof lagnaDegree === 'number' && !isNaN(lagnaDegree);
+    let lagnaFormatted = '', lagnaRasiName = '', lagnaNakStr = '';
+    if (hasLagnaDeg) {
+      const safeDeg = (lagnaDegree % 360 + 360) % 360;
+      const rasiDegrees = safeDeg % 30;
+      const degFloor = Math.floor(rasiDegrees);
+      const minutes = Math.floor((rasiDegrees - degFloor) * 60);
+      const seconds = Math.floor((((rasiDegrees - degFloor) * 60) - minutes) * 60);
+      lagnaFormatted = `${degFloor}° ${String(minutes).padStart(2, '0')}' ${String(seconds).padStart(2, '0')}"`;
+      const rIdx = lagnaIndex !== null && lagnaIndex !== undefined ? lagnaIndex : Math.floor(safeDeg / 30);
+      lagnaRasiName = AstroEngine?.SIDEREAL_RASIS?.[rIdx] ? safeStr(AstroEngine.SIDEREAL_RASIS[rIdx], ' ') : '';
+      const nakIdx = Math.floor((safeDeg * 27) / 360) % 27;
+      const pada = Math.floor(((safeDeg * 27 / 360) % 1) * 4) + 1;
+      const nakName = AstroEngine?.NAKSHATRAS?.[nakIdx] ? String(AstroEngine.NAKSHATRAS[nakIdx]).split(',')[0].trim() : '';
+      if (nakName) lagnaNakStr = `${nakName} P${pada}`;
+    }
 
     return (
-      <div className="w-[300px] h-[300px] xl:w-[400px] xl:h-[400px] border-2 border-amber-800 bg-white shadow-lg relative shrink-0 overflow-hidden">
+      <div className={`border-2 border-amber-800 bg-white shadow-lg relative shrink-0 overflow-visible ${customSize || "w-[270px] h-[270px] sm:w-[290px] sm:h-[290px] md:w-[310px] md:h-[310px] xl:w-[340px] xl:h-[340px] max-w-full"}`}>
          <svg width="100%" height="100%" className="absolute inset-0 pointer-events-none stroke-amber-800/50" style={{ strokeWidth: 1.5 }}>
             <line x1="0" y1="0" x2="100%" y2="100%" /><line x1="100%" y1="0" x2="0" y2="100%" />
             <line x1="50%" y1="0" x2="100%" y2="50%" /><line x1="100%" y1="50%" x2="50%" y2="100%" />
             <line x1="50%" y1="100%" x2="0" y2="50%" /><line x1="0" y1="50%" x2="50%" y2="0" />
          </svg>
-         <div className="absolute top-2 left-1/2 -translate-x-1/2 text-center text-amber-800/30 text-[10px] uppercase font-bold tracking-widest pointer-events-none">{viewMode === 'sav' ? chartTitles['sav'] : String(chartTitles[chartType] || chartTitles['natal'])} (North Indian)</div>
+         <div className="absolute top-2 left-1/2 -translate-x-1/2 text-center text-amber-800/35 text-[9px] md:text-[10px] uppercase font-bold tracking-widest pointer-events-none select-none">{displayTitle} (North Indian)</div>
          {houses.map(house => {
             const rasiIndex = ((lagnaIndex || 0) + house.h - 1) % 12;
+            const isTopHouse = house.y < 35;
             return (
                <div 
                   key={`ni-h-${house.h}`} 
-                  className="absolute flex flex-col items-center justify-center transform -translate-x-1/2 -translate-y-1/2 w-[22%] h-[22%] cursor-pointer hover:bg-amber-50/20 rounded transition-colors" 
+                  className="absolute flex flex-col items-center justify-center transform -translate-x-1/2 -translate-y-1/2 w-[22%] h-[22%] cursor-pointer hover:bg-amber-50/20 rounded transition-colors overflow-visible" 
                   style={{ left: `${house.x}%`, top: `${house.y}%` }}
                   onClick={() => {
                       if (viewMode !== 'sav') {
                           handleChartHouseClick(house.h, rasiIndex, lagnaIndex, onSymbolClick, chartType, planets, avData);
                       }
                   }}
+                  onContextMenu={(e) => {
+                      if (onHouseContextMenu) {
+                          e.preventDefault();
+                          onHouseContextMenu(e, house.h, rasiIndex);
+                      }
+                  }}
                >
                   <div className={`absolute top-0 text-[9px] md:text-[10px] font-bold ${house.h === 1 ? 'text-red-600' : 'text-amber-800/40'}`}>{String(rasiIndex + 1)}</div>
-                  {house.h === 1 ? <div className="absolute -top-3 text-[8px] text-red-600 font-bold uppercase tracking-widest">Asc</div> : null}
+                  {house.h === 1 ? (
+                    <div 
+                      className="absolute -top-3 text-[8px] text-red-600 font-bold uppercase tracking-widest cursor-pointer group z-20"
+                      title={hasLagnaDeg ? `Ascendant: ${lagnaFormatted} in ${lagnaRasiName}` : 'Ascendant'}
+                    >
+                      Asc
+                      {hasLagnaDeg && (
+                        <div className="absolute top-full mt-1.5 left-1/2 -translate-x-1/2 hidden group-hover:flex flex-col items-center pointer-events-none z-[120] w-max bg-slate-900/95 text-white text-[9.5px] px-2.5 py-1.5 rounded-lg shadow-2xl text-center leading-tight border border-red-500/50 font-sans normal-case tracking-normal font-medium backdrop-blur-xs">
+                          <span className="font-bold text-red-300">Ascendant</span>
+                          <span className="text-white font-mono font-bold mt-0.5 text-[10px]">{lagnaFormatted}</span>
+                          {lagnaRasiName && <span className="text-amber-200/90 text-[8.5px] mt-0.5 font-semibold">{lagnaRasiName}</span>}
+                          {lagnaNakStr && <span className="text-slate-300 text-[8px] mt-0.5">{lagnaNakStr}</span>}
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
                   
                   {viewMode !== 'sav' ? (
                      <div className="absolute bottom-0 text-[7px] text-amber-800/30 font-bold uppercase select-none pointer-events-none">H{house.h}</div>
@@ -873,21 +1327,46 @@ const NorthIndianChart = ({ planets, lagnaIndex, onSymbolClick, chartType, viewM
                          <span className={`text-xl md:text-2xl font-black ${avData.SAV[rasiIndex] >= 28 ? 'text-green-600' : 'text-red-600'}`}>{avData.SAV[rasiIndex]}</span>
                      </div>
                   ) : (
-                     <div className="flex flex-wrap content-center justify-center gap-1 md:gap-1.5 z-10 pt-2">
-                         {Array.isArray(planets) && planets.filter(p => p && p.rasiIndex === rasiIndex).map(p => (
-                             <span 
-                                key={`ni-p-${p.planet}`} 
-                                onClick={(e) => { 
-                                    e.stopPropagation(); 
-                                    handleChartPlanetClick(p, lagnaIndex, onSymbolClick, chartType, planets, avData); 
-                                }} 
-                                className={`cursor-pointer hover:scale-125 transition-transform font-bold text-[10px] md:text-xs relative ${AstroEngine.PLANET_TEXT_COLORS[p.planet]}`} 
-                                title={p.planet}
-                             >
-                                {String(AstroEngine.PLANET_SHORTS[p.planet])}
-                                {p.isRetro && p.planet !== 'Rahu' && p.planet !== 'Ketu' ? <sub className="absolute -top-1 -right-1 text-[6px] text-red-500 font-sans">R</sub> : null}
-                             </span>
-                         ))}
+                     <div className="flex flex-wrap content-center justify-center gap-1 md:gap-1.5 z-10 pt-2 overflow-visible">
+                         {Array.isArray(planets) && planets.filter(p => p && (isBhavaChalit ? p.bhavaHouse === house.h : p.rasiIndex === rasiIndex)).map(p => {
+                             const degInfo = getPlanetDegreeInfo(p);
+                             return (
+                               <span 
+                                  key={`ni-p-${p.planet}`} 
+                                  onClick={(e) => { 
+                                      e.stopPropagation(); 
+                                      handleChartPlanetClick(p, lagnaIndex, onSymbolClick, chartType, planets, avData); 
+                                  }} 
+                                  onContextMenu={(e) => {
+                                      if (onPlanetContextMenu) {
+                                          e.preventDefault();
+                                          e.stopPropagation();
+                                          onPlanetContextMenu(e, p, house.h, rasiIndex);
+                                      }
+                                  }}
+                                  className={`cursor-pointer hover:scale-125 transition-transform font-bold text-[10px] md:text-xs relative group ${AstroEngine.PLANET_TEXT_COLORS[p.planet]}`} 
+                                  title={degInfo ? degInfo.fullStr : p.planet}
+                               >
+                                  {String(AstroEngine.PLANET_SHORTS[p.planet])}
+                                  {p.isRetro && p.planet !== 'Rahu' && p.planet !== 'Ketu' ? <sub className="absolute -top-1 -right-1 text-[6px] text-red-500 font-sans">R</sub> : null}
+
+                                  {/* FLOATING HOVER TOOLTIP */}
+                                  {degInfo && degInfo.degFormatted && (
+                                    <div 
+                                      className={`absolute ${isTopHouse ? 'top-full mt-2' : 'bottom-full mb-2'} left-1/2 -translate-x-1/2 hidden group-hover:flex flex-col items-center pointer-events-none z-[120] w-max max-w-[180px] bg-slate-900/95 text-white text-[9.5px] px-2.5 py-1.5 rounded-lg shadow-2xl text-center leading-tight border border-amber-400/50 font-sans normal-case tracking-normal font-medium backdrop-blur-xs`}
+                                    >
+                                      <div className="flex items-center gap-1 font-bold text-amber-300">
+                                        <span>{degInfo.name}</span>
+                                        {degInfo.retroStr && <span className="text-red-400 text-[8.5px]">{degInfo.retroStr}</span>}
+                                      </div>
+                                      <span className="text-white font-mono font-bold mt-0.5 text-[10px] tracking-wide">{degInfo.degFormatted}</span>
+                                      {degInfo.rasiName && <span className="text-amber-200/90 text-[8.5px] mt-0.5 font-semibold">{degInfo.rasiName}</span>}
+                                      {degInfo.nakStr && <span className="text-slate-300 text-[8px] mt-0.5">{degInfo.nakStr}</span>}
+                                    </div>
+                                  )}
+                               </span>
+                             );
+                         })}
                      </div>
                   )}
                </div>
@@ -1080,20 +1559,53 @@ const navigationItems = [
   { id: 'natal', label: 'Vedic Astrology', icon: Compass, desc: 'Natal D1 & transits' },
   { id: 'prashna', label: 'Instant Prashna', icon: HelpCircle, desc: 'Ask any question' },
   { id: 'medical', label: 'Medical Astro', icon: Activity, desc: 'Biological signatures' },
+  { id: 'astrohomeopathy', label: 'Astro-Homeopathy', icon: Pill, desc: 'Acute, chronic & cell salts' },
   { id: 'watch', label: 'AstroWatch', icon: Moon, desc: 'Real-time transits & events' },
   { id: 'match', label: 'AstroMatch', icon: Heart, desc: 'Compatibility Milan' },
   { id: 'jaimini', label: 'Jaimini Studio', icon: Cpu, desc: 'Chara Karaka analysis' },
   { id: 'lalkitab', label: 'Lal Kitab', icon: BookOpen, desc: 'Upayas & Kalpurush remedies' },
+  { id: 'astrovastu', label: 'Astro-Vastu', icon: Home, desc: '16-Zone Spatial Kundli & Upayas' },
   { id: 'btr', label: 'Time Rectification', icon: Clock, desc: 'Rectify birth time' },
   { id: 'kp', label: 'KP Astrology', icon: Star, desc: 'Krishnamurti Paddhati' },
+  { id: 'varshfal', label: 'Varshfal Studio', icon: CalendarDays, desc: 'Annual return charts' },
+  { id: 'mundane', label: 'Mundane Studio', icon: Globe, desc: 'Global & event charts' },
   { id: 'profiles', label: 'Profile Manager', icon: Users, desc: 'Manage saved charts' },
   { id: 'settings', label: 'API Settings', icon: Settings, desc: 'AstrologyAPI integration' },
+];
+
+const appSearchItems = [
+  ...navigationItems.map(item => ({
+    id: item.id,
+    label: item.label,
+    description: item.desc,
+    category: 'Module',
+    icon: item.icon,
+    keywords: item.id,
+  })),
+  ...Object.entries(CHART_METADATA)
+    .filter(([id]) => id !== 'prashna')
+    .map(([id, chart]) => ({
+      id,
+      label: chart.title,
+      description: chart.desc,
+      category: 'Function',
+      icon: Compass,
+      keywords: `${id} ${chart.short} ${chart.group}`,
+    })),
 ];
 
 export default function App() {
   const [user, setUser] = useState(null);
   const [preciseToggle, setPreciseToggle] = useState(() => localStorage.getItem('use_precise_api') === 'true');
   const [calcTrigger, setCalcTrigger] = useState(0);
+  const [showFirstRunSetup, setShowFirstRunSetup] = useState(() => {
+    try {
+      return localStorage.getItem('vedicastro_setup_dismissed') !== 'true';
+    } catch (error) {
+      console.error('Unable to read first-run setup state:', error);
+      return true;
+    }
+  });
   useEffect(() => {
     const handleToggle = () => {
       setPreciseToggle(localStorage.getItem('use_precise_api') === 'true');
@@ -1109,14 +1621,67 @@ export default function App() {
       window.removeEventListener('planetary_positions_updated', handleUpdate);
     };
   }, []);
+
+  // Listen for real-time Gemini API key updates from Settings or Profile
+  useEffect(() => {
+    const handleKeyUpdate = (e) => {
+      const newKey = e.detail || safeStorage.get('geminiApiKey') || localStorage.getItem('geminiApiKey') || '';
+      setUserData(prev => prev ? { ...prev, geminiKey: newKey } : prev);
+    };
+    window.addEventListener('gemini_api_key_updated', handleKeyUpdate);
+    return () => window.removeEventListener('gemini_api_key_updated', handleKeyUpdate);
+  }, []);
+
   const [activeModule, setActiveModule] = useState(() => {
-    const sf = safeStorage.get('astroFormData');
-    return (sf && typeof sf === 'object' && sf.name) ? 'natal' : 'profiles';
+    try {
+      const savedModule = localStorage.getItem('vedicastro_active_module');
+      return localStorage.getItem('vedicastro_setup_dismissed') === 'true'
+        ? savedModule || 'watch'
+        : 'profiles';
+    } catch (e) {
+      console.error('Unable to read the saved app page:', e);
+      return 'profiles';
+    }
   });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchActiveIndex, setSearchActiveIndex] = useState(0);
   const [isGuestMode, setIsGuestMode] = useState(false);  // Bypasses Firebase
   const [faqOpen, setFaqOpen] = useState(false);
   const [expandedFaqCat, setExpandedFaqCat] = useState(null);
+  const [showAstroVastuHelp, setShowAstroVastuHelp] = useState(false);
+
+  useEffect(() => {
+    const handleSearchShortcut = (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setSearchQuery('');
+        setSearchActiveIndex(0);
+        setIsSearchOpen(true);
+      }
+    };
+
+    window.addEventListener('keydown', handleSearchShortcut);
+    return () => window.removeEventListener('keydown', handleSearchShortcut);
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('vedicastro_active_module', activeModule);
+    } catch (e) {
+      // Ignore localStorage write issues.
+    }
+  }, [activeModule]);
+  const handleHideFirstRunSetup = () => {
+    try {
+      localStorage.setItem('vedicastro_setup_dismissed', 'true');
+      setShowFirstRunSetup(false);
+    } catch (error) {
+      console.error('Unable to save first-run setup state:', error);
+      setShowFirstRunSetup(false);
+    }
+  };
   const handleSaveToDatabase = async (data) => {
     // --- 🛡️ GUEST MODE CHECK ---
     if (isGuestMode) {
@@ -1145,8 +1710,10 @@ const onSelectPath = (path, guest) => {
   // Load a profile from the hub/profile library into the main app
   const handleLoadProfile = (profile) => {
     if (!profile) return;
-    setUserData({ formData: profile, geminiKey: safeStorage.get('geminiApiKey') || '' });
-    setActiveModule('natal');
+    const normalizedProfile = normalizeProfile(profile);
+    setUserData({ formData: normalizedProfile, geminiKey: safeStorage.get('geminiApiKey') || '' });
+    safeStorage.set('astroFormData', normalizedProfile);
+    setActiveModule(String(normalizedProfile.profileType || 'individual').toLowerCase() === 'mundane' ? 'mundane' : 'watch');
   };
 
   const goToHub = () => setActiveModule('natal');
@@ -1201,25 +1768,48 @@ const onSelectPath = (path, guest) => {
   const prevUserRef = useRef('');
 
   const [savedProfiles, setSavedProfiles] = useState(() => {
-    const local = safeStorage.get('astroClients');
-    if (Array.isArray(local)) {
-      const valid = local
-        .filter(p => p && typeof p === 'object' && p.name && p.dob)
-        .map(normalizeProfile);
-      if (valid.length > 0) return valid;
+    // Try multiple localStorage keys in order of priority (migration support for older app versions)
+    const candidateKeys = ['astroClients', 'savedClients', 'astroProfiles', 'savedProfiles', 'clients', 'profiles'];
+    const seen = new Set();
+    const allFound = [];
+    for (const key of candidateKeys) {
+      try {
+        const raw = window.localStorage.getItem(key);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) continue;
+        parsed.filter(p => p && typeof p === 'object' && p.name).map(normalizeProfile).forEach(p => {
+          const uid = p.id || generateProfileId(p);
+          if (!seen.has(uid)) { seen.add(uid); allFound.push(p); }
+        });
+      } catch (e) { /* ignore parse errors */ }
+    }
+    if (allFound.length > 0) {
+      // Write all found profiles back to the canonical key
+      try { window.localStorage.setItem('astroClients', JSON.stringify(allFound)); } catch(e) {}
+      return allFound;
     }
     return [{ name: "Master Key", dob: "1954-10-29", time: "10:50", lat: 22.5, lon: 88.3, tzone: 5.5, id: generateProfileId({ name: "Master Key", dob: "1954-10-29" }) }];
   });
 
   const sortedProfiles = useMemo(() => {
     if (!savedProfiles) return [];
-    return [...savedProfiles]
-      .filter(p => p && p.name)
-      .sort((a, b) => {
-        const nameA = String(a.name).trim().toLowerCase();
-        const nameB = String(b.name).trim().toLowerCase();
-        return nameA.localeCompare(nameB);
-      });
+    const seen = new Set();
+    const unique = [];
+    for (const p of savedProfiles) {
+      if (!p || !p.name) continue;
+      const normalized = normalizeProfile(p);
+      const uniqueKey = normalized.id || generateProfileId(normalized);
+      if (!seen.has(uniqueKey)) {
+        seen.add(uniqueKey);
+        unique.push(normalized);
+      }
+    }
+    return unique.sort((a, b) => {
+      const nameA = String(a.name).trim().toLowerCase();
+      const nameB = String(b.name).trim().toLowerCase();
+      return nameA.localeCompare(nameB);
+    });
   }, [savedProfiles]);
 
   const [cloudStatus, setCloudStatus] = useState('');
@@ -1251,9 +1841,24 @@ const onSelectPath = (path, guest) => {
       const snapshot = await getDocs(profilesRef);
       const cloudProfiles = snapshot.docs.map(doc => normalizeProfile({ id: doc.id, ...doc.data() }));
       if (cloudProfiles.length > 0) {
-        setSavedProfiles(cloudProfiles);
-        safeStorage.set('astroClients', cloudProfiles);
-        setCloudStatus(`Loaded ${cloudProfiles.length} cloud profiles.`);
+        // Merge cloud profiles with existing local profiles (cloud takes priority for same ID)
+        const localRaw = safeStorage.get('astroClients');
+        const localList = Array.isArray(localRaw)
+          ? localRaw.filter(p => p && typeof p === 'object' && p.name).map(normalizeProfile)
+          : [];
+        const mergedSet = new Set();
+        const merged = [];
+        cloudProfiles.forEach(p => {
+          const key = p.id || generateProfileId(p);
+          if (!mergedSet.has(key)) { mergedSet.add(key); merged.push(p); }
+        });
+        localList.forEach(p => {
+          const key = p.id || generateProfileId(p);
+          if (!mergedSet.has(key)) { mergedSet.add(key); merged.push(p); }
+        });
+        setSavedProfiles(merged);
+        safeStorage.set('astroClients', merged);
+        setCloudStatus(`Loaded ${merged.length} cloud profiles.`);
       } else {
         setCloudStatus('No cloud profiles found.');
       }
@@ -1282,8 +1887,63 @@ const onSelectPath = (path, guest) => {
 
   const [userData, setUserData] = useState(() => {
     const sf = safeStorage.get('astroFormData');
-    return (sf && typeof sf === 'object' && sf.name) ? { formData: sf, geminiKey: safeStorage.get('geminiApiKey') || '' } : null;
+    const apiKey = safeStorage.get('geminiApiKey') || '';
+
+    const localClients = safeStorage.get('astroClients');
+    let firstIndividual = null;
+    if (Array.isArray(localClients)) {
+      firstIndividual = localClients.map(normalizeProfile).find(p => String(p.profileType || 'individual').toLowerCase() !== 'mundane');
+    }
+
+    if (sf && typeof sf === 'object' && sf.name && String(sf.profileType || 'individual').toLowerCase() !== 'mundane') {
+      return { formData: normalizeProfile(sf), geminiKey: apiKey };
+    }
+
+    if (firstIndividual) {
+      safeStorage.set('astroFormData', firstIndividual);
+      return { formData: firstIndividual, geminiKey: apiKey };
+    }
+
+    if (sf && typeof sf === 'object' && sf.name) {
+      return { formData: normalizeProfile(sf), geminiKey: apiKey };
+    }
+
+    const defaultProfile = normalizeProfile({ name: "Master Key", dob: "1954-10-29", time: "10:50", lat: 22.5, lon: 88.3, tzone: 5.5 });
+    return { formData: defaultProfile, geminiKey: apiKey };
   });
+
+  const hasCheckedInitialProfileRef = useRef(false);
+
+  useEffect(() => {
+    if (hasCheckedInitialProfileRef.current) return;
+    if (!savedProfiles || savedProfiles.length === 0) return;
+
+    hasCheckedInitialProfileRef.current = true;
+    const currentType = String(userData?.formData?.profileType || '').toLowerCase();
+
+    if (!userData?.formData || currentType === 'mundane') {
+      const firstIndividual = savedProfiles.map(normalizeProfile).find(p => String(p.profileType || 'individual').toLowerCase() !== 'mundane');
+      if (firstIndividual) {
+        setUserData(prev => ({
+          formData: firstIndividual,
+          geminiKey: prev?.geminiKey || safeStorage.get('geminiApiKey') || ''
+        }));
+        safeStorage.set('astroFormData', firstIndividual);
+        if (activeModule === 'mundane') {
+          setActiveModule('watch');
+        }
+      }
+    }
+  }, [savedProfiles]);
+
+  // Automatically default activeModule to watch if user profile is individual
+  useEffect(() => {
+    if (!userData?.formData) return;
+    const currentProfileType = String(userData?.formData?.profileType || 'individual').toLowerCase();
+    if (currentProfileType !== 'mundane' && activeModule === 'mundane') {
+      setActiveModule('watch');
+    }
+  }, [userData?.formData?.profileType]);
 
   const [time, setTime] = useState(new Date());
   const [isRealtime, setIsRealtime] = useState(true);
@@ -1437,6 +2097,92 @@ const generatePrashnaChart = () => {
     setShowPrashnaChart(true);
 };
   const [subChart, setSubChart] = useState('d9'); 
+  const [fourCharts, setFourCharts] = useState(() => {
+    try {
+      const saved = localStorage.getItem('vedic_four_charts_selection');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length === 4) return parsed;
+      }
+    } catch (e) {}
+    return ['natal', 'transit', 'd9', 'd10'];
+  });
+  const [layoutMode, setLayoutMode] = useState('grid'); // 'grid' (2x2) | 'single'
+  const [activeSingleChart, setActiveSingleChart] = useState('natal');
+  const [showPrashnaFormInSlot, setShowPrashnaFormInSlot] = useState(null);
+
+  const handleChartSlotChange = (slotIndex, newChartKey) => {
+    setFourCharts(prev => {
+      const next = [...prev];
+      next[slotIndex] = newChartKey;
+      try {
+        localStorage.setItem('vedic_four_charts_selection', JSON.stringify(next));
+      } catch (e) {}
+      return next;
+    });
+  };
+
+  const applyPresetCombo = (combo) => {
+    setFourCharts(combo);
+    try {
+      localStorage.setItem('vedic_four_charts_selection', JSON.stringify(combo));
+    } catch (e) {}
+  };
+  const searchResults = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    const matches = appSearchItems
+      .map(item => {
+        const label = item.label.toLowerCase();
+        const searchableText = `${item.label} ${item.description} ${item.keywords}`.toLowerCase();
+        if (query && !searchableText.includes(query)) return null;
+        const score = !query ? 0 : label.startsWith(query) ? 0 : label.includes(query) ? 1 : 2;
+        return { ...item, score };
+      })
+      .filter(Boolean)
+      .sort((a, b) => a.score - b.score || a.label.localeCompare(b.label));
+
+    return (query ? matches : matches.slice(0, 6)).slice(0, 12);
+  }, [searchQuery]);
+
+  const handleAppNavigation = (moduleId) => {
+    const currentProfileType = String(userData?.formData?.profileType || 'individual').toLowerCase();
+    if (currentProfileType === 'mundane' && !['mundane', 'profiles', 'settings'].includes(moduleId)) {
+      const firstInd = sortedProfiles.find(profile => String(profile.profileType || 'individual').toLowerCase() !== 'mundane');
+      if (firstInd) {
+        setUserData(prev => ({ ...prev, formData: firstInd }));
+        safeStorage.set('astroFormData', firstInd);
+      }
+    }
+
+    setActiveModule(moduleId);
+    setMobileMenuOpen(false);
+    setIsSearchOpen(false);
+    if (moduleId === 'prashna') {
+      setIsGuestMode(true);
+      setViewMode('prashna');
+    } else {
+      setIsGuestMode(false);
+      setViewMode('natal');
+    }
+  };
+
+  const handleSearchResultSelect = (result) => {
+    if (result.category === 'Module') {
+      handleAppNavigation(result.id);
+      return;
+    }
+
+    handleAppNavigation('natal');
+    setActiveSingleChart(result.id);
+    setLayoutMode('single');
+  };
+
+  const openAppSearch = () => {
+    setSearchQuery('');
+    setSearchActiveIndex(0);
+    setIsSearchOpen(true);
+  };
+
   const [panchangView, setPanchangView] = useState('transit');
   const [functionalTab, setFunctionalTab] = useState('roles');
 
@@ -1445,6 +2191,77 @@ const generatePrashnaChart = () => {
   const [transits, setTransits] = useState([]);
   const [natalPlanets, setNatalPlanets] = useState([]);
   const [lagnaIndex, setLagnaIndex] = useState(0);
+  const [rotatedLagnaIndex, setRotatedLagnaIndex] = useState(null);
+  const [chartContextMenu, setChartContextMenu] = useState({
+    visible: false,
+    x: 0,
+    y: 0,
+    planet: null,
+    house: null,
+    rasiIndex: null
+  });
+
+  useEffect(() => {
+    const handleGlobalClick = () => {
+      setChartContextMenu(prev => prev.visible ? { ...prev, visible: false } : prev);
+    };
+    window.addEventListener('click', handleGlobalClick);
+    return () => window.removeEventListener('click', handleGlobalClick);
+  }, []);
+
+  const getVedicLagnaName = (planetName) => {
+    if (!planetName) return '';
+    const names = {
+      Sun: 'Surya Lagna',
+      Moon: 'Chandra Lagna',
+      Mars: 'Mangal Lagna',
+      Mercury: 'Budha Lagna',
+      Jupiter: 'Guru Lagna',
+      Venus: 'Shukra Lagna',
+      Saturn: 'Shani Lagna',
+      Rahu: 'Rahu Lagna',
+      Ketu: 'Ketu Lagna'
+    };
+    return names[planetName] || `${planetName} Lagna`;
+  };
+
+  const handleHouseContextMenu = (e, houseNum, rasiIdx) => {
+    e.preventDefault();
+    setChartContextMenu({
+      visible: true,
+      x: e.clientX,
+      y: e.clientY,
+      planet: null,
+      house: houseNum,
+      rasiIndex: rasiIdx
+    });
+  };
+
+  const handlePlanetContextMenu = (e, planetObj, houseNum, rasiIdx) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setChartContextMenu({
+      visible: true,
+      x: e.clientX,
+      y: e.clientY,
+      planet: planetObj,
+      house: houseNum,
+      rasiIndex: rasiIdx
+    });
+  };
+
+  const effectiveLagnaIndex = rotatedLagnaIndex !== null ? rotatedLagnaIndex : lagnaIndex;
+
+  const getLagnaLabel = (rotatedIdx) => {
+    if (rotatedIdx === null || rotatedIdx === undefined) return '';
+    const rasiName = safeStr(AstroEngine.SIDEREAL_RASIS[rotatedIdx]);
+    const planetOnRasi = Array.isArray(natalPlanets) ? natalPlanets.find(p => p && p.rasiIndex === rotatedIdx) : null;
+    const houseNum = ((rotatedIdx - lagnaIndex + 12) % 12) + 1;
+    if (planetOnRasi) {
+      return `${getVedicLagnaName(planetOnRasi.planet)} • Orig H${houseNum}`;
+    }
+    return `Orig H${houseNum}`;
+  };
   const [lagnaDegree, setLagnaDegree] = useState(0); 
   const [natalMoonDegree, setNatalMoonDegree] = useState(0);
   const [sunTimes, setSunTimes] = useState(null);
@@ -1473,39 +2290,65 @@ const generatePrashnaChart = () => {
 
   // Compute Natal Positions
   useEffect(() => {
-     if (!userData || !userData.formData) return;
-     const dobStr = userData.formData.dob || '2000-01-01';
-     const timeStr = userData.formData.time || '12:00';
-     const tz = Number(userData.formData.tzone) || 5.5;
-     
-     const [y, m, d] = dobStr.split('-').map(Number);
-     const [hr, min] = timeStr.split(':').map(Number);
-     const bDate = new Date(Date.UTC(y, m - 1, d, hr, min) - (tz * 3600000));
-     
-     const natalPositions = getPositionsForProfile(userData.formData);
-     if (!natalPositions) return;
+    if (!userData || !userData.formData) {
+      return;
+    }
 
-     setNatalPlanets(natalPositions.planets);
-     setLagnaIndex(natalPositions.lagnaIndex);
-     setLagnaDegree(natalPositions.lagnaDegree || natalPositions.lagna?.longitude || 0);
-     setNatalMoonDegree(natalPositions.moonDegree);
+    const birthData = userData.formData;
+    const dobStr = birthData.dob || '';
+    const timeStr = birthData.time || '12:00';
+    const tz = Number(birthData.currentTzone ?? birthData.tzone ?? 5.5);
 
-     const sTimesNatal = OfflineEphemeris.getSunTimes(bDate, userData.formData.lat, userData.formData.lon, userData.formData.tzone);
-     setShadbalaScores(AstroEngine.calculateShadbala(natalPositions.planets, natalPositions.lagnaDegree || natalPositions.lagna?.longitude || 0, bDate, sTimesNatal));
+    const parts = String(dobStr).split('-');
+    let y = 2000;
+    let m = 1;
+    let d = 1;
 
-     let dayFlag = true;
-     if (sTimesNatal) {
-       const localDate = new Date(bDate.getTime() + tz * 3600000);
-       const currentMins = localDate.getUTCHours() * 60 + localDate.getUTCMinutes();
-       dayFlag = currentMins >= (sTimesNatal.sunriseFrac * 60) && currentMins <= (sTimesNatal.sunsetFrac * 60);
-     }
-     setIsDay(dayFlag);
+    if (parts.length === 3) {
+      if (parts[0].length === 4) {
+        [y, m, d] = parts.map(Number);
+      } else {
+        [d, m, y] = parts.map(Number);
+      }
+    }
 
-     const sunNatal = natalPositions.planets.find(p => p && p.planet === 'Sun');
-     const moonNatal = natalPositions.planets.find(p => p && p.planet === 'Moon');
-     if (sunNatal && moonNatal) {
-         setNatalPanchang(AstroEngine.getPanchang(sunNatal.fullDegree, moonNatal.fullDegree, new Date(`${dobStr}T12:00:00`)));
-     }
+    const [hr = 12, min = 0] = String(timeStr).split(':').map(Number);
+    const bDate = new Date(Date.UTC(y, m - 1, d, hr, min) - (tz * 3600000));
+
+    const natalPositions = getPositionsForProfile(birthData);
+    if (!natalPositions) {
+      return;
+    }
+
+    setNatalPlanets(natalPositions.planets);
+    setLagnaIndex(natalPositions.lagnaIndex);
+    setLagnaDegree(natalPositions.lagnaDegree || natalPositions.lagna?.longitude || 0);
+    setNatalMoonDegree(natalPositions.moonDegree);
+
+    const sTimesNatal = OfflineEphemeris.getSunTimes(bDate, birthData.lat, birthData.lon, birthData.tzone);
+    setShadbalaScores(
+      AstroEngine.calculateShadbala(
+        natalPositions.planets,
+        natalPositions.lagnaDegree || natalPositions.lagna?.longitude || 0,
+        bDate,
+        sTimesNatal
+      )
+    );
+
+    let dayFlag = true;
+    if (sTimesNatal) {
+      const localDate = new Date(bDate.getTime() + tz * 3600000);
+      const currentMins = localDate.getUTCHours() * 60 + localDate.getUTCMinutes();
+      dayFlag = currentMins >= (sTimesNatal.sunriseFrac * 60) && currentMins <= (sTimesNatal.sunsetFrac * 60);
+    }
+    setIsDay(dayFlag);
+
+    const sunNatal = natalPositions.planets.find((p) => p && p.planet === 'Sun');
+    const moonNatal = natalPositions.planets.find((p) => p && p.planet === 'Moon');
+    if (sunNatal && moonNatal) {
+      const panchangDate = dobStr ? new Date(`${dobStr}T12:00:00`) : new Date();
+      setNatalPanchang(AstroEngine.getPanchang(sunNatal.fullDegree, moonNatal.fullDegree, panchangDate));
+    }
   }, [userData?.formData, preciseToggle, calcTrigger]);
 
   // Compute Transit & Dasha Positions
@@ -1530,7 +2373,7 @@ const generatePrashnaChart = () => {
       const currentUserKey = `${userData.formData.name}-${userData.formData.dob}`;
       const isNewUser = currentUserKey !== prevUserRef.current;
       if (isNewUser) {
-         setQaResult(null); setMantraResult(null); setDreamResult(null); setLuckyResult(null); setPanchangView('transit'); setFunctionalTab('roles');
+         setQaResult(null); setMantraResult(null); setDreamResult(null); setLuckyResult(null); setPanchangView('transit'); setFunctionalTab('roles'); setRotatedLagnaIndex(null);
          prevUserRef.current = currentUserKey;
       }
     }
@@ -1566,8 +2409,11 @@ const generatePrashnaChart = () => {
 
   const handleSaveProfile = async (formData) => {
     if (!formData || !formData.name || !formData.dob) return;
-    const profile = normalizeProfile(formData);
-    console.log("🛠️ Saving profile:", profile.name, profile.dob);
+    let profile = normalizeProfile({
+      ...formData,
+      profileType: formData.profileType || (formData.mundaneCategory ? 'mundane' : 'individual')
+    });
+    console.log("🛠️ Saving profile:", profile.name, profile.dob, profile.profileType);
 
     // 1. LOCAL SAVE
     let currentList = [];
@@ -1579,16 +2425,34 @@ const generatePrashnaChart = () => {
       currentList = [];
     }
 
-    const idx = currentList.findIndex(p => p && generateProfileId(p) === profile.id);
-    if (idx >= 0) currentList[idx] = profile;
-    else currentList.push(profile);
+    const idx = currentList.findIndex(p => isSameProfile(p, profile));
+    const previousProfileData = (idx >= 0 ? currentList[idx] : null)
+      || (savedProfiles || []).find(p => isSameProfile(p, profile))
+      || (isSameProfile(userData?.formData, profile) ? userData.formData : null);
+    const previousProfile = previousProfileData ? normalizeProfile(previousProfileData) : null;
+    if (formData.homeopathyConstitutional === undefined && previousProfile?.homeopathyConstitutional !== undefined) {
+      profile.homeopathyConstitutional = previousProfile.homeopathyConstitutional;
+    }
+    if (formData.lifeEvents === undefined && previousProfile?.lifeEvents !== undefined) {
+      profile.lifeEvents = previousProfile.lifeEvents;
+    }
+    const birthDataChanged = previousProfile
+      && ['dob', 'time', 'lat', 'lon', 'tzone']
+        .some(field => previousProfile[field] !== profile[field]);
+    if (birthDataChanged) delete profile.natalData;
+
+    if (idx >= 0) {
+      currentList[idx] = profile;
+    } else {
+      currentList.push(profile);
+    }
 
     const normalizedList = currentList.map(normalizeProfile);
     window.localStorage.setItem('astroClients', JSON.stringify(normalizedList));
     setSavedProfiles(normalizedList);
     console.log("🛠️ Local storage updated.");
 
-    if (userData && userData.formData && userData.formData.id === profile.id) {
+    if (userData && userData.formData && isSameProfile(userData.formData, profile)) {
       setUserData(prev => ({
         ...prev,
         formData: profile
@@ -1605,7 +2469,8 @@ const generatePrashnaChart = () => {
           await signInAnonymously(auth);
         }
         const uid = auth.currentUser.uid;
-        const docRef = doc(db, 'artifacts', appId, 'users', uid, 'profiles', profile.id);
+        const targetId = profile.id || generateProfileId(profile);
+        const docRef = doc(db, 'artifacts', appId, 'users', uid, 'profiles', targetId);
         await setDoc(docRef, profile);
         console.log("🔥 Cloud save successful!");
       } catch (error) {
@@ -1630,15 +2495,20 @@ const generatePrashnaChart = () => {
   };
   
   const handleDeleteProfile = async (formData) => {
-    if (!formData || !formData.name || !formData.dob) return;
-    const targetId = generateProfileId(formData);
-    const updated = savedProfiles.filter(p => p && p.id !== targetId);
-    setSavedProfiles(updated.length > 0 ? updated : HARDCODED_PROFILES);
-    safeStorage.set('astroClients', updated.length > 0 ? updated : HARDCODED_PROFILES);
+    if (!formData || (!formData.name && !formData.id)) return;
+    
+    const updated = (savedProfiles || []).filter(p => !isSameProfile(p, formData));
+    setSavedProfiles(updated);
+    safeStorage.set('astroClients', updated);
 
     if (user && db) {
       try {
+        const targetId = formData.id || generateProfileId(formData);
         await deleteDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'profiles', targetId));
+        const genId = generateProfileId(formData);
+        if (genId && genId !== targetId) {
+          await deleteDoc(doc(db, 'artifacts', appId, 'users', user.uid, 'profiles', genId));
+        }
       } catch (e) {
         console.error("Error deleting profile from cloud:", e);
       }
@@ -1647,11 +2517,71 @@ const generatePrashnaChart = () => {
 
   const handleTopBarProfileSwitch = (valOrEvent) => {
     const targetId = valOrEvent && valOrEvent.target ? valOrEvent.target.value : valOrEvent;
-    const selected = savedProfiles.find(p => p.id === targetId);
+    if (!targetId) return;
+
+    const allNormalized = (savedProfiles || []).map(normalizeProfile);
+    const selected = (sortedProfiles || []).find(p => (p.id && p.id === targetId) || generateProfileId(p) === targetId)
+      || allNormalized.find(p => (p.id && p.id === targetId) || generateProfileId(p) === targetId);
+
     if (selected) {
-      setUserData({ ...userData, formData: selected });
-      safeStorage.set('astroFormData', selected);
+      const normalizedSelected = normalizeProfile(selected);
+      setUserData(prev => ({ ...prev, formData: normalizedSelected }));
+      safeStorage.set('astroFormData', normalizedSelected);
+
+      const isMundane = String(normalizedSelected.profileType || '').toLowerCase() === 'mundane';
+      if (isMundane) {
+        setActiveModule('mundane');
+      } else {
+        if (activeModule === 'mundane') {
+          setActiveModule('watch');
+        }
+      }
     }
+  };
+
+  const [isQuickEditOpen, setIsQuickEditOpen] = useState(false);
+  const [quickEditForm, setQuickEditForm] = useState(null);
+  const [quickEditSearching, setQuickEditSearching] = useState(false);
+
+  const handleOpenQuickEdit = () => {
+    if (userData?.formData) {
+      setQuickEditForm({ ...userData.formData });
+      setIsQuickEditOpen(true);
+    }
+  };
+
+  const handleSearchQuickLocation = async (query, type) => {
+    if (!query) return;
+    setQuickEditSearching(true);
+    try {
+      const res = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&limit=1`);
+      const data = await res.json();
+      if (data && data[0]) {
+        const loc = data[0];
+        const lat = parseFloat(loc.lat);
+        const lon = parseFloat(loc.lon);
+        const cityStr = loc.name || loc.display_name.split(',')[0] || query;
+        if (type === 'birth') {
+          setQuickEditForm(prev => ({ ...prev, city: cityStr, lat, lon }));
+        } else {
+          setQuickEditForm(prev => ({ ...prev, currentCity: cityStr, currentLat: lat, currentLon: lon }));
+        }
+      }
+    } catch (err) {
+      console.error("Location search failed:", err);
+    } finally {
+      setQuickEditSearching(false);
+    }
+  };
+
+  const handleSaveQuickEdit = async (e) => {
+    if (e) e.preventDefault();
+    if (!quickEditForm) return;
+    const normalized = normalizeProfile(quickEditForm);
+    setUserData(prev => ({ ...prev, formData: normalized }));
+    safeStorage.set('astroFormData', normalized);
+    await handleSaveProfile(normalized);
+    setIsQuickEditOpen(false);
   };
 
   const profileManagerComponent = (
@@ -1661,21 +2591,63 @@ const generatePrashnaChart = () => {
       db={db}
       onUserChanged={setUser}
       onProfilesSynced={(profiles) => {
-        setSavedProfiles(profiles);
-        setCloudStatus(`Cloud Sync Active (${profiles.length} profiles)`);
+        // Only process if Firestore returned actual profiles
+        if (!profiles || profiles.length === 0) return;
+
+        // Load existing localStorage profiles as the base
+        const localRaw = safeStorage.get('astroClients');
+        const localList = Array.isArray(localRaw)
+          ? localRaw.filter(p => p && typeof p === 'object' && p.name).map(normalizeProfile)
+          : [];
+
+        // Build a merged list: cloud profiles override localStorage for same ID,
+        // but local-only profiles are preserved
+        const seen = new Set();
+        const merged = [];
+
+        // Add cloud profiles first (authoritative)
+        profiles.map(normalizeProfile).forEach(p => {
+          const key = p.id || generateProfileId(p);
+          if (!seen.has(key)) {
+            seen.add(key);
+            merged.push(p);
+          }
+        });
+
+        // Add any localStorage profiles NOT in Firestore
+        localList.forEach(p => {
+          const key = p.id || generateProfileId(p);
+          if (!seen.has(key)) {
+            seen.add(key);
+            merged.push(p);
+          }
+        });
+
+        setSavedProfiles(merged);
+        // Keep localStorage in sync with the merged list
+        safeStorage.set('astroClients', merged);
+        setCloudStatus(`Cloud Sync Active (${merged.length} profiles)`);
         
-        // Also sync the currently active profile if it is in the synced list
-        if (userData && userData.formData) {
-          const matching = profiles.find(p => p.id === userData.formData.id);
+        // If active profile is currently Mundane (or unset), auto-switch to first Individual
+        const currentType = String(userData?.formData?.profileType || '').toLowerCase();
+        if (!userData?.formData || currentType === 'mundane') {
+          const firstIndividual = merged.find(p => String(p.profileType || 'individual').toLowerCase() !== 'mundane');
+          if (firstIndividual) {
+            setUserData(prev => ({
+              formData: firstIndividual,
+              geminiKey: prev?.geminiKey || safeStorage.get('geminiApiKey') || ''
+            }));
+            safeStorage.set('astroFormData', firstIndividual);
+            setActiveModule(prev => prev === 'mundane' ? 'watch' : prev);
+          }
+        } else {
+          // Sync the currently active profile if it is in the synced list
+          const matching = merged.find(p => p.id === userData.formData.id);
           if (matching) {
-            // Check if lifeEvents or other data is different to avoid infinite loops
             const matchingStr = JSON.stringify(matching);
             const currentStr = JSON.stringify(userData.formData);
             if (matchingStr !== currentStr) {
-              setUserData(prev => ({
-                ...prev,
-                formData: matching
-              }));
+              setUserData(prev => ({ ...prev, formData: matching }));
               safeStorage.set('astroFormData', matching);
             }
           }
@@ -1740,15 +2712,17 @@ const generatePrashnaChart = () => {
                 navamsaPlacements[p.planet || p.name] = AstroEngine.getD9RasiIndex(p.fullDegree);
               }
           });
-          const aiYogas = AstroEngine.calculateYogas(natalPlanets, lagnaIndex, lagnaDegree, {
+          const classicalAiYogas = AstroEngine.calculateYogas(natalPlanets, lagnaIndex, lagnaDegree, {
               gender: fd.gender || 'Male',
               isDay,
               navamsaLagnaIndex,
               navamsaPlacements
-          });
+          }) || [];
+          const spiritualAiYogas = AstroEngine.calculateSpiritualYogas ? (AstroEngine.calculateSpiritualYogas(natalPlanets, lagnaIndex, lagnaDegree) || []) : [];
+          const aiYogas = [...classicalAiYogas, ...spiritualAiYogas];
           if (aiYogas.length > 0) {
               const yNames = aiYogas.map(y => `${y.name} (${y.desc})`).join(' | ');
-              yogaCtx = `\n\nDETECTED YOGAS: The user has the following powerful classical Yogas in their birth chart: [${yNames}]. You MUST seamlessly weave the implications of these Yogas into your reading where relevant.`;
+              yogaCtx = `\n\nDETECTED YOGAS: The user has the following powerful classical and spiritual Yogas in their birth chart: [${yNames}]. You MUST seamlessly weave the implications of these Yogas into your reading where relevant.`;
           }
       }
 
@@ -1814,7 +2788,8 @@ const generatePrashnaChart = () => {
       } else if (type === 'house') {
          const targetPlanets = promptData.chartPlanets || transits;
          const activeLagnaIndex = isNaN(promptData.lagnaIndex) ? (isNaN(lagnaIndex) ? 0 : lagnaIndex) : promptData.lagnaIndex;
-         const housePlanets = targetPlanets.filter(p => p && (((p.rasiIndex - activeLagnaIndex + 12) % 12) + 1) === house).map(p => p.planet);
+         const isBhavaChalit = promptData.placementType === 'bhav_vedic' || promptData.placementType === 'bhav_kp';
+         const housePlanets = targetPlanets.filter(p => p && (isBhavaChalit ? p.bhavaHouse === house : (((p.rasiIndex - activeLagnaIndex + 12) % 12) + 1) === house)).map(p => p.planet);
          const pStr = housePlanets.length > 0 ? `Planets placed in this house: ${housePlanets.join(', ')}.` : 'No planets are currently in this house.';
          prompt = `Analyze the astrological house for ${userName}. Their ${house} House (${promptData.chartLabel || 'Natal'}) falls in the sign of ${rashi}. ${pStr} ${dasaContext} Write a 3-sentence personalized Vedic astrology prediction explaining the significance of this specific house, its sign, and the planets placed within it for their life.${personalCtx}`;
       } else if (type === 'rashi') {
@@ -1974,12 +2949,25 @@ RULES FOR THIS READING:
         navamsaPlacements[p.planet || p.name] = p.rasiIndex;
       }
     });
-    return AstroEngine.calculateYogas(natalPlanets, lagnaIndex, lagnaDegree, {
+    const classicalYogas = AstroEngine.calculateYogas(natalPlanets, lagnaIndex, lagnaDegree, {
       gender: userGender,
       isDay,
       navamsaLagnaIndex: d9LagnaIndex,
       navamsaPlacements
-    });
+    }) || [];
+
+    const spiritualYogas = AstroEngine.calculateSpiritualYogas ? (AstroEngine.calculateSpiritualYogas(natalPlanets, lagnaIndex, lagnaDegree) || []) : [];
+
+    const mappedSpiritual = spiritualYogas.map(y => ({
+      ...y,
+      category: 'SPIRITUAL_YOGA',
+      type: y.type || 'Spiritual',
+      color: y.color || 'text-purple-800',
+      bg: y.bg || 'bg-purple-50/50',
+      border: y.border || 'border-purple-200'
+    }));
+
+    return [...classicalYogas, ...mappedSpiritual];
   }, [natalPlanets, lagnaIndex, lagnaDegree, userGender, isDay, d9Planets, d9LagnaIndex]);
   const ashtakavargaData = useMemo(() => (!isNaN(lagnaIndex) && natalPlanets.length > 0) ? AstroEngine.calculateAshtakavarga(natalPlanets, lagnaIndex) : null, [natalPlanets, lagnaIndex]);
 
@@ -1987,14 +2975,18 @@ RULES FOR THIS READING:
     const groups = {
       raja: { title: "Raja Yogas (Power & Status)", yogas: [], bg: "bg-amber-50/50", border: "border-amber-200", text: "text-amber-800", icon: "Star" },
       dhana: { title: "Dhana Yogas (Wealth & Prosperity)", yogas: [], bg: "bg-emerald-50/50", border: "border-emerald-200", text: "text-emerald-800", icon: "BarChart2" },
+      spiritual: { title: "Spiritual & Sannyasa Yogas", yogas: [], bg: "bg-purple-50/50", border: "border-purple-200", text: "text-purple-800", icon: "Sparkles" },
       dosha: { title: "Doshas & Challenges", yogas: [], bg: "bg-red-50/50", border: "border-red-200", text: "text-red-800", icon: "ShieldAlert" },
       nabhasa: { title: "Nabhasa Yogas", yogas: [], bg: "bg-indigo-50/50", border: "border-indigo-200", text: "text-indigo-800", icon: "Compass" },
-      other: { title: "Physical & Lifestyle Yogas", yogas: [], bg: "bg-slate-50/50", border: "border-slate-200", text: "text-slate-800", icon: "Sparkles" }
+      other: { title: "Physical & Lifestyle Yogas", yogas: [], bg: "bg-slate-50/50", border: "border-slate-200", text: "text-slate-800", icon: "Sun" }
     };
 
     detectedYogas.forEach(yoga => {
       const cat = yoga.category;
-      if (cat === 'RAJA_YOGA') {
+      const type = yoga.type;
+      if (cat === 'SPIRITUAL_YOGA' || type === 'Spiritual' || cat === 'SPIRITUAL') {
+        groups.spiritual.yogas.push(yoga);
+      } else if (cat === 'RAJA_YOGA') {
         groups.raja.yogas.push(yoga);
       } else if (cat === 'DHANA_YOGA') {
         groups.dhana.yogas.push(yoga);
@@ -2024,7 +3016,7 @@ RULES FOR THIS READING:
             if (data?.formData) { 
               setUserData(data); 
             } 
-            setActiveModule('natal'); 
+            setActiveModule('watch'); 
           }} 
           savedProfiles={sortedProfiles} 
           isLoggedIn={!!auth?.currentUser} 
@@ -2036,27 +3028,310 @@ RULES FOR THIS READING:
   // Safe variable assignment after auth
   const sunTransit = transits?.find(p => p.planet === 'Sun');
   const moonTransit = transits?.find(p => p.planet === 'Moon');
-  const panchang = (sunTransit && moonTransit && isExpert) ? AstroEngine.getPanchang(sunTransit.fullDegree, moonTransit.fullDegree, time) : null;
+  const panchang = (sunTransit && moonTransit) ? AstroEngine.getPanchang(sunTransit.fullDegree, moonTransit.fullDegree, time) : null;
   const functionalNature = !isNaN(lagnaIndex) ? AstroEngine.FUNCTIONAL_ROLES[lagnaIndex] : null;
+
+  const bhavaChalitPlanets = (() => {
+    if (!Array.isArray(natalPlanets) || !Number.isFinite(lagnaDegree)) {
+      return { vedic: [], kp: [] };
+    }
+
+    const firstVedicHouseStart = normalizeChartLongitude(lagnaDegree - 15);
+    const vedic = natalPlanets.map(planet => {
+      const longitude = Number(planet.fullDegree ?? planet.longitude ?? planet.l);
+      if (!Number.isFinite(longitude)) return { ...planet, bhavaHouse: null };
+      const offset = normalizeChartLongitude(longitude - firstVedicHouseStart);
+      return { ...planet, bhavaHouse: Math.floor(offset / 30) + 1 };
+    });
+
+    const birthData = userData?.formData || {};
+    const dateParts = String(birthData.dob || '').split(/[-/]/).map(Number);
+    const date = dateParts.length === 3
+      ? (String(birthData.dob).split(/[-/]/)[0].length === 4
+        ? new Date(Date.UTC(dateParts[0], dateParts[1] - 1, dateParts[2]))
+        : new Date(Date.UTC(dateParts[2], dateParts[1] - 1, dateParts[0])))
+      : null;
+    const latitude = Number(birthData.lat);
+
+    if (!date || Number.isNaN(date.getTime()) || !Number.isFinite(latitude) || Math.abs(latitude) > 90) {
+      return { vedic, kp: [] };
+    }
+
+    const julianDay = date.getTime() / 86400000 + 2440587.5;
+    const centuries = (julianDay - 2451545.0) / 36525.0;
+    const obliquity = 23.439291 - 0.0130042 * centuries;
+    const kpCusps = calculatePlacidusCusps(lagnaDegree, latitude, obliquity);
+    const kp = natalPlanets.map(planet => {
+      const longitude = Number(planet.fullDegree ?? planet.longitude ?? planet.l);
+      return { ...planet, bhavaHouse: getHouseFromCusps(longitude, kpCusps) };
+    });
+
+    return { vedic, kp };
+  })();
+
+  const getChartConfig = useCallback((chartKey) => {
+    if (chartKey === 'natal') {
+      return {
+        planets: natalPlanets,
+        lagnaIndex: effectiveLagnaIndex,
+        lagnaDegree: lagnaDegree,
+        chartType: 'natal',
+        viewMode: 'natal',
+        avData: ashtakavargaData,
+        title: 'Natal (D1)',
+        badge: 'D1',
+        subtitle: 'Rashi / Birth Chart'
+      };
+    }
+    if (chartKey === 'transit') {
+      return {
+        planets: transits || [],
+        lagnaIndex: effectiveLagnaIndex,
+        lagnaDegree: lagnaDegree,
+        chartType: 'transit',
+        viewMode: 'transit',
+        avData: null,
+        title: 'Current Transit',
+        badge: 'Transit',
+        subtitle: 'Realtime Gochar'
+      };
+    }
+    if (chartKey === 'moon') {
+      const moonP = Array.isArray(natalPlanets) ? natalPlanets.find(p => p && p.planet === 'Moon') : null;
+      const moonLagna = moonP ? moonP.rasiIndex : effectiveLagnaIndex;
+      const moonDeg = moonP ? (moonP.fullDegree ?? (moonP.rasiIndex * 30 + (moonP.rasiDegrees || 15))) : lagnaDegree;
+      return {
+        planets: natalPlanets,
+        lagnaIndex: moonLagna,
+        lagnaDegree: moonDeg,
+        chartType: 'moon',
+        viewMode: 'moon',
+        avData: ashtakavargaData,
+        title: 'Moon Chart (Chandra)',
+        badge: 'Chandra',
+        subtitle: 'Moon as Lagna'
+      };
+    }
+    if (chartKey === 'bhav_vedic' || chartKey === 'bhav_kp') {
+      const meta = CHART_METADATA[chartKey];
+      return {
+        planets: chartKey === 'bhav_vedic' ? bhavaChalitPlanets.vedic : bhavaChalitPlanets.kp,
+        lagnaIndex,
+        lagnaDegree,
+        chartType: chartKey,
+        viewMode: chartKey,
+        avData: null,
+        title: meta.title,
+        badge: meta.short,
+        subtitle: meta.desc
+      };
+    }
+    if (chartKey === 'sav') {
+      return {
+        planets: natalPlanets,
+        lagnaIndex: effectiveLagnaIndex,
+        lagnaDegree: lagnaDegree,
+        chartType: 'sav',
+        viewMode: 'sav',
+        avData: ashtakavargaData,
+        title: 'Sarvashtakavarga',
+        badge: 'SAV',
+        subtitle: 'Ashtakavarga Bindus'
+      };
+    }
+    if (chartKey === 'prashna') {
+      return {
+        planets: prashnaChartData?.planets || [],
+        lagnaIndex: prashnaChartData?.lagnaIndex ?? 0,
+        lagnaDegree: prashnaChartData?.lagnaDegree ?? 0,
+        chartType: 'prashna',
+        viewMode: 'prashna',
+        avData: null,
+        title: prashnaChartData ? `Prashna (${prashnaChartData.city || 'Horary'})` : 'Prashna Chart',
+        badge: 'Prashna',
+        subtitle: prashnaChartData ? 'Horary Kundali' : 'Query not generated'
+      };
+    }
+
+    const divFn = AstroEngine[
+      chartKey === 'd1' ? 'getD1RasiIndex' :
+      chartKey === 'd2' ? 'getD2RasiIndex' :
+      chartKey === 'd3' ? 'getD3RasiIndex' :
+      chartKey === 'd4' ? 'getD4RasiIndex' :
+      chartKey === 'd6' ? 'getD6RasiIndex' :
+      chartKey === 'd7' ? 'getD7RasiIndex' :
+      chartKey === 'd9' ? 'getD9RasiIndex' :
+      chartKey === 'd10' ? 'getD10RasiIndex' :
+      chartKey === 'd11' ? 'getD11RasiIndex' :
+      chartKey === 'd12' ? 'getD12RasiIndex' :
+      chartKey === 'd16' ? 'getD16RasiIndex' :
+      chartKey === 'd20' ? 'getD20RasiIndex' :
+      chartKey === 'd24' ? 'getD24RasiIndex' :
+      chartKey === 'd27' ? 'getD27RasiIndex' :
+      chartKey === 'd30' ? 'getD30RasiIndex' :
+      chartKey === 'd60' ? 'getD60RasiIndex' : 'getD9RasiIndex'
+    ];
+
+    if (divFn) {
+      const divPlanets = Array.isArray(natalPlanets) ? natalPlanets.map(p => {
+        const fullDeg = p.fullDegree !== undefined && p.fullDegree !== null 
+          ? p.fullDegree 
+          : (p.rasiIndex * 30 + (p.rasiDegrees || 15));
+        return {
+          ...p,
+          rasiIndex: divFn(fullDeg)
+        };
+      }) : [];
+
+      const baseLagnaDeg = typeof lagnaDegree === 'number' && !isNaN(lagnaDegree)
+        ? lagnaDegree
+        : (effectiveLagnaIndex !== null ? effectiveLagnaIndex * 30 + 15 : 0);
+      const divLagna = divFn(baseLagnaDeg);
+
+      const meta = CHART_METADATA[chartKey];
+      return {
+        planets: divPlanets,
+        lagnaIndex: divLagna,
+        lagnaDegree: null,
+        chartType: chartKey,
+        viewMode: chartKey,
+        avData: null,
+        title: meta?.title || chartKey.toUpperCase(),
+        badge: meta?.short || chartKey.toUpperCase(),
+        subtitle: meta?.desc || 'Divisional Chart'
+      };
+    }
+
+    return {
+      planets: natalPlanets,
+      lagnaIndex: effectiveLagnaIndex,
+      lagnaDegree: lagnaDegree,
+      chartType: 'natal',
+      viewMode: 'natal',
+      avData: ashtakavargaData,
+      title: 'Natal (D1)',
+      badge: 'D1',
+      subtitle: 'Rashi / Birth Chart'
+    };
+  }, [natalPlanets, transits, effectiveLagnaIndex, lagnaIndex, lagnaDegree, ashtakavargaData, prashnaChartData, bhavaChalitPlanets]);
 
   const renderActiveModuleContent = () => {
     switch (activeModule) {
       case 'profiles':
         return (
-          <div className="flex-1 overflow-y-auto p-4 flex items-center justify-center">
-            <BirthForm 
-              onDeleteProfile={handleDeleteProfile} 
-              onGoogleLogin={handleGoogleLogin} 
-              onSaveProfile={handleSaveProfile} 
-              onStartApp={(data) => { 
-                if (data?.formData) { 
-                  setUserData(data); 
-                } 
-                setActiveModule('natal'); 
-              }} 
-              savedProfiles={sortedProfiles} 
-              isLoggedIn={!!auth?.currentUser} 
-            />
+          <div className="flex-1 overflow-y-auto p-4 relative">
+            <button
+              type="button"
+              onClick={() => setActiveModule('natal')}
+              className="absolute top-4 right-4 z-10 flex items-center gap-1 rounded-full border border-slate-300 bg-white/90 px-3 py-1.5 text-xs font-semibold text-slate-600 shadow-sm hover:bg-slate-100 hover:text-red-600"
+            >
+              <X size={14} /> Close
+            </button>
+            <div className="mx-auto max-w-6xl pt-12">
+              {showFirstRunSetup ? (
+                <section className="mb-6 rounded-2xl border border-amber-300 bg-amber-50 p-5 shadow-sm" aria-labelledby="first-run-setup-title">
+                  <div className="mb-4">
+                    <h2 id="first-run-setup-title" className="text-xl font-bold text-amber-950">Welcome! Complete your first-time setup</h2>
+                    <p className="mt-1 text-sm text-amber-900">These optional connections enable personal cloud profile storage, AI-assisted predictions, and more precise calculations.</p>
+                  </div>
+                  <div className="grid gap-3 md:grid-cols-3">
+                    {[
+                      {
+                        title: 'Sign in with Google',
+                        description: 'Connect your Google account to sync your profiles to your personal Firebase cloud storage.',
+                        icon: Cloud,
+                        complete: Boolean(user || auth.currentUser),
+                        status: user?.displayName || auth.currentUser?.displayName || 'Not connected',
+                        action: handleGoogleLogin,
+                        actionLabel: 'Sign in with Google',
+                      },
+                      {
+                        title: 'Google Gemini API key',
+                        description: 'Add a free or paid Google API key to enable assisted AI predictions.',
+                        icon: Sparkles,
+                        complete: Boolean(localStorage.getItem('geminiApiKey') || localStorage.getItem('gemini_api_key')),
+                        status: localStorage.getItem('geminiApiKey') || localStorage.getItem('gemini_api_key')
+                          ? 'Saved in this browser'
+                          : 'Not configured',
+                        action: () => setActiveModule('settings'),
+                        actionLabel: 'Add Google API key',
+                      },
+                      {
+                        title: 'AstrologyAPI credentials',
+                        description: 'Add your AstrologyAPI User ID and API key for more precise calculation data.',
+                        icon: Key,
+                        complete: Boolean(
+                          (localStorage.getItem('astrology_api_key') || localStorage.getItem('API_KEY'))
+                          && (localStorage.getItem('astrology_user_id') || localStorage.getItem('USER_ID'))
+                        ),
+                        status: (localStorage.getItem('astrology_api_key') || localStorage.getItem('API_KEY'))
+                          && (localStorage.getItem('astrology_user_id') || localStorage.getItem('USER_ID'))
+                          ? 'Saved in this browser'
+                          : 'Not configured',
+                        action: () => setActiveModule('settings'),
+                        actionLabel: 'Add AstrologyAPI credentials',
+                      },
+                    ].map((step) => {
+                      const Icon = step.icon;
+                      return (
+                        <div key={step.title} className="flex flex-col rounded-xl border border-amber-200 bg-white p-4">
+                          <div className="flex items-center gap-2 text-amber-900">
+                            <Icon size={18} />
+                            <h3 className="font-bold">{step.title}</h3>
+                          </div>
+                          <p className="mt-2 flex-1 text-sm text-slate-600">{step.description}</p>
+                          <p className={`mt-3 text-xs font-semibold ${step.complete ? 'text-emerald-700' : 'text-slate-500'}`}>
+                            {step.complete ? `Connected: ${step.status}` : step.status}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={step.action}
+                            disabled={step.complete}
+                            className="mt-3 rounded-lg bg-amber-700 px-3 py-2 text-sm font-semibold text-white hover:bg-amber-800 disabled:cursor-default disabled:bg-emerald-700"
+                          >
+                            {step.complete ? 'Complete' : step.actionLabel}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="mt-4 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={handleHideFirstRunSetup}
+                      className="text-sm font-semibold text-amber-900 underline hover:text-amber-700"
+                    >
+                      Hide setup guide
+                    </button>
+                  </div>
+                </section>
+              ) : (
+                <div className="mb-4 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setShowFirstRunSetup(true)}
+                    className="text-sm font-semibold text-amber-900 underline hover:text-amber-700"
+                  >
+                    Show first-time setup guide
+                  </button>
+                </div>
+              )}
+              <div className="flex justify-center">
+                <BirthForm 
+                  onDeleteProfile={handleDeleteProfile} 
+                  onGoogleLogin={handleGoogleLogin} 
+                  onSaveProfile={handleSaveProfile} 
+                  onStartApp={(data) => { 
+                    if (data?.formData) { 
+                      setUserData(data); 
+                    } 
+                    setActiveModule('watch'); 
+                  }} 
+                  savedProfiles={sortedProfiles} 
+                  isLoggedIn={!!auth?.currentUser} 
+                />
+              </div>
+            </div>
           </div>
         );
       case 'settings':
@@ -2068,13 +3343,21 @@ RULES FOR THIS READING:
       case 'watch':
         return (
           <AstroWatchView
+            profile={userData?.formData}
             savedProfiles={sortedProfiles}
             currentProfileName={userData?.formData?.name}
             onBack={() => setActiveModule('natal')}
             onSelectProfile={(profileData) => {
-              setUserData({ ...userData, formData: profileData });
-              safeStorage.set('astroFormData', profileData);
+              if (typeof profileData === 'string') {
+                handleTopBarProfileSwitch(profileData);
+              } else if (profileData && typeof profileData === 'object') {
+                const norm = normalizeProfile(profileData);
+                setUserData(prev => ({ ...prev, formData: norm }));
+                safeStorage.set('astroFormData', norm);
+              }
             }}
+            onOpenQuickEdit={handleOpenQuickEdit}
+            onOpenProfileManager={() => setActiveModule('profiles')}
             geminiKey={userData?.geminiKey}
             astroLevel={userData?.formData?.astroLevel}
             language={userData?.formData?.language}
@@ -2090,12 +3373,16 @@ RULES FOR THIS READING:
               cloudStatus={cloudStatus}
               cloudLoading={cloudLoading}
               isCloudSignedIn={!!auth.currentUser}
+              geminiKey={userData?.geminiKey || safeStorage.get('geminiApiKey') || localStorage.getItem('geminiApiKey') || ''}
+              astroLevel={userData?.formData?.astroLevel}
+              language={userData?.formData?.language}
             />
           </div>
         );
       case 'jaimini':
         return (
           <JaiminiView
+            profile={userData?.formData}
             savedProfiles={sortedProfiles}
             onBack={() => setActiveModule('natal')}
             currentProfileName={userData?.formData?.name}
@@ -2115,15 +3402,54 @@ RULES FOR THIS READING:
               safeStorage.set('astroFormData', profileData);
             }}
             profile={userData?.formData}
+            onSaveProfile={handleSaveProfile}
+            geminiKey={userData?.geminiKey}
+            astroLevel={userData?.formData?.astroLevel}
+            language={userData?.formData?.language}
+            onBack={() => setActiveModule('natal')}
+            onNavigateToHomeopathy={() => setActiveModule('astrohomeopathy')}
+          />
+        );
+      case 'astrohomeopathy':
+        return (
+          <AstroHomeopathyView
+            savedProfiles={sortedProfiles}
+            currentProfileName={userData?.formData?.name}
+            onSelectProfile={(profileData) => {
+              setUserData({ ...userData, formData: profileData });
+              safeStorage.set('astroFormData', profileData);
+            }}
+            profile={userData?.formData}
+            onSaveProfile={handleSaveProfile}
             geminiKey={userData?.geminiKey}
             astroLevel={userData?.formData?.astroLevel}
             language={userData?.formData?.language}
             onBack={() => setActiveModule('natal')}
           />
         );
+      case 'astrovastu':
+        return (
+          <AstroVastuView
+            savedProfiles={sortedProfiles}
+            currentProfileName={userData?.formData?.name}
+            onSelectProfile={(profileData) => {
+              setUserData({ ...userData, formData: profileData });
+              safeStorage.set('astroFormData', profileData);
+            }}
+            profile={userData?.formData}
+            onOpenQuickEdit={handleOpenQuickEdit}
+            onSaveProfile={handleSaveProfile}
+            geminiKey={userData?.geminiKey}
+            astroLevel={userData?.formData?.astroLevel}
+            language={userData?.formData?.language}
+            onBack={() => setActiveModule('natal')}
+            onOpenHelp={() => setShowAstroVastuHelp(true)}
+          />
+        );
       case 'lalkitab':
         return (
           <LalKitabView
+            profile={userData?.formData}
             savedProfiles={sortedProfiles}
             currentProfileName={userData?.formData?.name}
             onSelectProfile={(profileData) => {
@@ -2159,6 +3485,27 @@ RULES FOR THIS READING:
             onBack={() => setActiveModule('natal')}
           />
         );
+      case 'varshfal':
+        return (
+          <VarshfalView
+            profile={userData?.formData}
+            geminiKey={userData?.geminiKey}
+            onBack={() => setActiveModule('natal')}
+          />
+        );
+      case 'mundane':
+        return (
+          <MundaneAstroView
+            profile={userData?.formData}
+            savedProfiles={sortedProfiles}
+            onSelectProfile={(profileData) => {
+              setUserData({ ...userData, formData: profileData });
+              safeStorage.set('astroFormData', profileData);
+            }}
+            geminiKey={userData?.geminiKey}
+            onBack={() => setActiveModule('natal')}
+          />
+        );
       default:
         return null;
     }
@@ -2168,16 +3515,167 @@ RULES FOR THIS READING:
     <div className="min-h-screen bg-[#ececd6] text-slate-800 font-sans flex flex-col md:flex-row">
       {profileManagerComponent}
 
-      {/* SIDEBAR FOR DESKTOP */}
-      <aside className="hidden md:flex flex-col w-64 bg-slate-50 text-slate-800 border-r border-slate-200 shrink-0 min-h-screen relative z-40">
-        <div className="p-4 border-b border-slate-200 flex items-center gap-2.5 bg-slate-100">
-          <LogoSVG className="w-8 h-8" />
-          <div>
-            <h1 className="text-sm font-black tracking-wide text-amber-400 font-serif leading-none">VedicAstro</h1>
-            <span className="text-[8px] font-bold text-slate-500 uppercase tracking-widest leading-none mt-1 inline-block">Celestial Portal</span>
+      {/* QUICK NATIVE EDIT MODAL */}
+      {isQuickEditOpen && quickEditForm && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[110] flex items-center justify-center p-4" onClick={() => setIsQuickEditOpen(false)}>
+          <div 
+            className="bg-[#fdfde8] border-2 border-amber-600 rounded-2xl p-5 max-w-md w-full shadow-2xl relative max-h-[90vh] overflow-y-auto"
+            onClick={e => e.stopPropagation()}
+          >
+            <button 
+              onClick={() => setIsQuickEditOpen(false)}
+              className="absolute top-3 right-3 text-slate-400 hover:text-red-500 p-1 rounded-full hover:bg-amber-100 transition-colors"
+            >
+              <X size={18} />
+            </button>
+
+            <div className="flex items-center gap-2.5 mb-4 border-b border-amber-200 pb-3">
+              <User className="text-amber-600 shrink-0" size={22} />
+              <div>
+                <h3 className="font-bold font-serif text-lg text-slate-900 leading-none">Edit Native Details</h3>
+                <p className="text-[10px] text-slate-500 font-semibold mt-1">Update profile details across all modules</p>
+              </div>
+            </div>
+
+            <form onSubmit={handleSaveQuickEdit} className="space-y-4 text-xs">
+              {/* NAME */}
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">Native Name</label>
+                <input
+                  type="text"
+                  value={quickEditForm.name || ''}
+                  onChange={e => setQuickEditForm({ ...quickEditForm, name: e.target.value })}
+                  className="w-full p-2 bg-white border border-slate-300 rounded-lg outline-none focus:border-amber-500 font-semibold text-slate-800"
+                  required
+                />
+              </div>
+
+              {/* DOB & TIME GRID */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">Date of Birth</label>
+                  <input
+                    type="date"
+                    value={quickEditForm.dob || ''}
+                    onChange={e => setQuickEditForm({ ...quickEditForm, dob: e.target.value })}
+                    className="w-full p-2 bg-white border border-slate-300 rounded-lg outline-none focus:border-amber-500 font-semibold text-slate-800"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">Time of Birth (24h)</label>
+                  <input
+                    type="time"
+                    value={quickEditForm.time || '12:00'}
+                    onChange={e => setQuickEditForm({ ...quickEditForm, time: e.target.value })}
+                    className="w-full p-2 bg-white border border-slate-300 rounded-lg outline-none focus:border-amber-500 font-semibold text-slate-800"
+                    required
+                  />
+                </div>
+              </div>
+
+              {/* PLACE OF BIRTH */}
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 uppercase mb-1">Place of Birth (City)</label>
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    placeholder="Birth City"
+                    value={quickEditForm.city || ''}
+                    onChange={e => setQuickEditForm({ ...quickEditForm, city: e.target.value })}
+                    className="flex-1 p-2 bg-white border border-slate-300 rounded-lg outline-none focus:border-amber-500 font-semibold text-slate-800"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleSearchQuickLocation(quickEditForm.city, 'birth')}
+                    disabled={quickEditSearching}
+                    className="bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-900 px-3 py-1.5 rounded-lg font-bold transition-colors shrink-0"
+                  >
+                    {quickEditSearching ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
+                  </button>
+                </div>
+              </div>
+
+              {/* CURRENT LOCATION */}
+              <div>
+                <div className="flex justify-between items-center mb-1">
+                  <label className="block text-[10px] font-bold text-slate-600 uppercase">Current Location (City)</label>
+                  <label className="flex items-center gap-1 cursor-pointer text-[10px] text-amber-800 font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={quickEditForm.currentCity === quickEditForm.city || !quickEditForm.currentCity}
+                      onChange={e => {
+                        if (e.target.checked) {
+                          setQuickEditForm({
+                            ...quickEditForm,
+                            currentCity: quickEditForm.city,
+                            currentLat: quickEditForm.lat,
+                            currentLon: quickEditForm.lon,
+                            currentTzone: quickEditForm.tzone
+                          });
+                        } else {
+                          setQuickEditForm({ ...quickEditForm, currentCity: '' });
+                        }
+                      }}
+                      className="rounded border-amber-400 text-amber-600 focus:ring-amber-500"
+                    />
+                    Same as Birth
+                  </label>
+                </div>
+                <div className="flex gap-1.5">
+                  <input
+                    type="text"
+                    placeholder="Current City"
+                    value={quickEditForm.currentCity || ''}
+                    onChange={e => setQuickEditForm({ ...quickEditForm, currentCity: e.target.value })}
+                    className="flex-1 p-2 bg-white border border-slate-300 rounded-lg outline-none focus:border-amber-500 font-semibold text-slate-800"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleSearchQuickLocation(quickEditForm.currentCity, 'current')}
+                    disabled={quickEditSearching}
+                    className="bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 text-emerald-900 px-3 py-1.5 rounded-lg font-bold transition-colors shrink-0"
+                  >
+                    {quickEditSearching ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
+                  </button>
+                </div>
+              </div>
+
+              {/* ACTIONS */}
+              <div className="flex gap-2 pt-2 border-t border-amber-200">
+                <button
+                  type="button"
+                  onClick={() => setIsQuickEditOpen(false)}
+                  className="flex-1 py-2 rounded-lg border border-slate-300 bg-white font-bold text-slate-600 hover:bg-slate-100 transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold transition-colors shadow"
+                >
+                  Save Changes
+                </button>
+              </div>
+            </form>
           </div>
         </div>
-        
+      )}
+
+      {/* SIDEBAR FOR DESKTOP */}
+      <aside className="hidden md:flex flex-col w-64 bg-slate-50 text-slate-800 border-r border-slate-200 shrink-0 min-h-screen relative z-40">
+        {/* BRAND HEADER */}
+        <div className="p-3 border-b border-slate-200 flex items-center justify-between bg-slate-100 shrink-0">
+          <div className="flex items-center gap-2">
+            <LogoSVG className="w-7 h-7" />
+            <div>
+              <h1 className="text-sm font-black tracking-wide text-amber-500 font-serif leading-none">VedicAstro</h1>
+              <span className="text-[8px] font-bold text-slate-500 uppercase tracking-widest leading-none mt-0.5 inline-block">Celestial Portal</span>
+            </div>
+          </div>
+          <span className="text-[9px] font-black bg-slate-800 text-amber-400 px-1.5 py-0.5 rounded shadow-sm">v1.4.0</span>
+        </div>
+
         {/* Navigation list */}
         <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
           {navigationItems.map(item => {
@@ -2186,16 +3684,7 @@ RULES FOR THIS READING:
             return (
               <button
                 key={item.id}
-                onClick={() => {
-                  setActiveModule(item.id);
-                  if (item.id === 'prashna') {
-                    setIsGuestMode(true);
-                    setViewMode('prashna');
-                  } else {
-                    setIsGuestMode(false);
-                    setViewMode('natal');
-                  }
-                }}
+                onClick={() => handleAppNavigation(item.id)}
                 className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-left transition-all ${
                   isActive 
                     ? 'bg-amber-500 text-slate-950 font-bold shadow-md shadow-amber-500/10' 
@@ -2213,18 +3702,6 @@ RULES FOR THIS READING:
             );
           })}
         </nav>
-
-        {/* Active Profile Info Badge */}
-        {userData?.formData && (
-          <div className="p-3 border-t border-slate-200 bg-slate-100">
-            <div className="flex items-center gap-2 mb-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-              <span className="text-[8px] font-bold text-slate-400 uppercase tracking-wider">Active Profile</span>
-            </div>
-            <div className="font-serif font-bold text-xs text-amber-300 truncate">{userData.formData.name}</div>
-            <div className="text-[8px] text-slate-500 truncate mt-0.5">{userData.formData.dob}</div>
-          </div>
-        )}
       </aside>
 
       {/* MOBILE HEADER BAR */}
@@ -2250,16 +3727,17 @@ RULES FOR THIS READING:
       {mobileMenuOpen && (
         <div className="md:hidden fixed inset-0 z-50 flex">
           <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setMobileMenuOpen(false)}></div>
-          <aside className="relative flex flex-col w-56 bg-slate-50 text-slate-900 border-r border-slate-200 h-full z-50 animate-in slide-in-from-left duration-200">
+          <aside className="relative flex flex-col w-64 bg-slate-50 text-slate-900 border-r border-slate-200 h-full z-50 animate-in slide-in-from-left duration-200">
             <div className="p-3.5 border-b border-slate-200 flex items-center justify-between">
               <div className="flex items-center gap-1.5">
                 <LogoSVG className="w-5 h-5" />
-                <span className="text-xs font-bold text-amber-400 font-serif">VedicAstro</span>
+                <span className="text-xs font-bold text-amber-500 font-serif">VedicAstro</span>
               </div>
-              <button onClick={() => setMobileMenuOpen(false)} className="text-slate-400 hover:text-white">
+              <button onClick={() => setMobileMenuOpen(false)} className="text-slate-400 hover:text-slate-700">
                 <X size={16} />
               </button>
             </div>
+
             <nav className="flex-1 p-2 space-y-0.5 overflow-y-auto">
               {navigationItems.map(item => {
                 const Icon = item.icon;
@@ -2267,35 +3745,19 @@ RULES FOR THIS READING:
                 return (
                   <button
                     key={item.id}
-                    onClick={() => {
-                      setActiveModule(item.id);
-                      setMobileMenuOpen(false);
-                      if (item.id === 'prashna') {
-                        setIsGuestMode(true);
-                        setViewMode('prashna');
-                      } else {
-                        setIsGuestMode(false);
-                        setViewMode('natal');
-                      }
-                    }}
+                    onClick={() => handleAppNavigation(item.id)}
                     className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left transition-all ${
                       isActive 
                         ? 'bg-amber-500 text-slate-950 font-bold' 
                         : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200'
                     }`}
                   >
-                    <Icon size={14} className={isActive ? 'text-slate-950' : 'text-slate-600'} />
+                    <Icon size={14} className={isActive ? 'text-slate-950' : 'text-slate-650'} />
                     <div className="text-xs">{item.label}</div>
                   </button>
                 );
               })}
             </nav>
-            {userData?.formData && (
-              <div className="p-3 border-t border-slate-200 bg-slate-100">
-                <div className="text-[8px] font-bold text-slate-500 uppercase">Active Profile</div>
-                <div className="font-serif font-bold text-xs text-amber-300 truncate">{userData.formData.name}</div>
-              </div>
-            )}
           </aside>
         </div>
       )}
@@ -2307,13 +3769,39 @@ RULES FOR THIS READING:
         ) : (
           <>
             {/* NAVIGATION BAR */}
-            <div className="p-3 flex items-center justify-between bg-white/60 backdrop-blur-md border-b border-slate-300 sticky top-0 z-50">
+            <div className="p-2.5 sm:p-3 flex items-center justify-between bg-white/80 backdrop-blur-md border-b border-slate-300 sticky top-0 z-50 flex-wrap gap-2">
               <div className="flex items-center gap-2">
                  <span className="text-[9px] font-black bg-slate-800 text-white px-1.5 py-0.5 rounded">v1.4.0</span>
-                 <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">
+                 <span className="text-[9px] font-bold text-slate-500 uppercase tracking-widest">
                    {isGuestMode ? "Guest Mode" : "Natal Profile"}
                  </span>
               </div>
+              {!isGuestMode && (
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
+                    <User size={12} className="text-amber-600" /> Profile:
+                  </span>
+                  <div className="w-48 sm:w-60">
+                    <SearchableDropdown
+                      options={sortedProfiles}
+                      value={userData?.formData?.id || generateProfileId(userData?.formData)}
+                      onChange={handleTopBarProfileSwitch}
+                      placeholder="Select Profile..."
+                      buttonClassName="w-full bg-white border border-slate-300 hover:border-amber-500 text-slate-800 py-1 px-2.5 rounded-lg text-xs font-semibold shadow-sm flex items-center justify-between truncate"
+                      groupByCategory={true}
+                    />
+                  </div>
+                  {userData?.formData && (
+                    <button
+                      onClick={handleOpenQuickEdit}
+                      className="p-1 hover:bg-amber-100 text-slate-600 hover:text-amber-700 rounded transition-colors"
+                      title="Edit Native Details"
+                    >
+                      <Edit3 size={13} />
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* WRAP YOUR OLD CONTENT HERE */}
@@ -2347,7 +3835,21 @@ RULES FOR THIS READING:
                         <div className="flex flex-col items-center gap-2 text-amber-600 py-4"><Loader2 className="w-6 h-6 animate-spin" /><span className="text-xs font-bold font-serif">Consulting AI...</span></div>
                       ) : (
                         <div>
-                          <div className="flex items-center gap-1.5 mb-2 text-[10px] uppercase font-bold text-amber-600"><Cpu size={12} /> AI Prediction</div>
+                          <div className="flex items-center justify-between gap-2 mb-2">
+                            <div className="flex items-center gap-1.5 text-[10px] uppercase font-bold text-amber-600">
+                              <Cpu size={12} /> AI Prediction
+                            </div>
+                            {popupInfo.aiText && (
+                              <AiReadingToolbar
+                                text={popupInfo.aiText}
+                                title={`${popupInfo.title || 'Chart Reading'}${popupInfo.subtitle ? ` - ${popupInfo.subtitle}` : ''}`}
+                                profile={userData?.formData}
+                                type={prashnaDetails?.question ? 'prashna' : 'general'}
+                                dasaContext={currentDasa?.mahadasha ? `${currentDasa.mahadasha} MD, ${currentDasa.antardasha} AD` : ''}
+                                compact={true}
+                              />
+                            )}
+                          </div>
                           <p className="text-sm text-slate-800 font-serif leading-relaxed italic border-l-2 border-amber-300 pl-3 max-h-96 overflow-y-auto pr-4">{String(popupInfo.aiText || popupInfo.text)}</p>
                           
                           {popupInfo.conjunctionData && popupInfo.conjunctionData.planets && popupInfo.conjunctionData.planets.length > 1 ? (
@@ -2373,8 +3875,10 @@ RULES FOR THIS READING:
                   <LogoSVG className="w-4 h-4" /> 
                   <span>VedicAstroAll 1.0.0 (AI Live)</span>
                 </div>
-                <div className="uppercase tracking-widest text-[9px] opacity-80 bg-black/10 px-2 py-1 rounded ml-auto">
-                  {isGuestMode ? "Guest Mode" : "Profile Mode"}
+                <div className="ml-auto flex items-center gap-2">
+                  <span className="uppercase tracking-widest text-[9px] opacity-80 bg-black/10 px-2 py-1 rounded">
+                    {isGuestMode ? "Guest Mode" : "Profile Mode"}
+                  </span>
                 </div>
               </div>
 
@@ -2403,220 +3907,395 @@ RULES FOR THIS READING:
                         {/* ADVANCED 4-COLUMN RESPONSIVE GRID SYSTEM */}
                         <div className="w-full grid grid-cols-1 md:grid-cols-2 lg:grid-cols-6 xl:grid-cols-4 gap-6 items-stretch">
                             
-                            {/* 1A. MAIN CHART (Row 1 Left) */}
-                            <div className={isExpert ? "col-span-1 md:col-span-2 lg:col-span-4 lg:col-start-1 lg:row-start-1 xl:col-span-2 xl:col-start-1 xl:row-start-1" : "col-span-1 md:col-span-2 lg:col-span-4 xl:col-span-3"}>
-                                <div className="flex flex-col items-center justify-center gap-2 w-full bg-white p-6 rounded-2xl shadow-sm border border-slate-200 h-full">
-                                  {!isGuestMode && (
-                                    <div className="flex bg-slate-200 rounded-full p-1 text-[10px] md:text-xs font-bold mb-2 overflow-x-auto max-w-full">
-                                        <button onClick={()=>setViewMode('natal')} className={`px-4 md:px-6 py-2 rounded-full whitespace-nowrap transition-colors ${viewMode==='natal'?'bg-amber-600 text-white shadow':'text-slate-600 hover:bg-slate-300'}`}>Natal (D1)</button>
-                                        <button onClick={()=>setViewMode('transit')} className={`px-4 md:px-6 py-2 rounded-full whitespace-nowrap transition-colors ${viewMode==='transit'?'bg-indigo-600 text-white shadow':'text-slate-600 hover:bg-slate-300'}`}>Transits</button>
-                                        
-                                        {/* THE NEW PRASHNA BUTTON */}
-                                        <button onClick={()=>setViewMode('prashna')} className={`px-4 md:px-6 py-2 rounded-full whitespace-nowrap transition-colors ${viewMode==='prashna'?'bg-emerald-600 text-white shadow':'text-slate-600 hover:bg-slate-300'}`}>Prashna</button>
-                                        
-                                        {isExpert && <button onClick={()=>setViewMode('sav')} className={`px-4 md:px-6 py-2 rounded-full whitespace-nowrap transition-colors flex items-center gap-1 ${viewMode==='sav'?'bg-purple-600 text-white shadow':'text-slate-600 hover:bg-slate-300'}`}><Star size={12}/> SAV</button>}
+                            {/* 1. MULTI-CHART 4-GRID SYSTEM (2 UP, 2 DOWN) */}
+                            <div className="col-span-1 md:col-span-2 lg:col-span-4 lg:col-start-1 lg:row-start-1 lg:row-span-2 xl:col-span-2 xl:col-start-1 xl:row-start-1 xl:row-span-2 flex flex-col gap-3.5 h-full min-h-0">
+                                {/* TOP CONTROLS & PRESET BAR */}
+                                <div className="w-full bg-white px-3.5 py-2.5 rounded-2xl shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                        <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-full shrink-0">
+                                            <LayoutGrid size={13} className="text-amber-700" />
+                                            <span>4-Chart Grid (2 × 2)</span>
+                                        </div>
+
+                                        {/* Quick Combo Presets */}
+                                        <div className="flex items-center gap-1.5">
+                                            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider hidden sm:inline">Presets:</span>
+                                            <select
+                                                onChange={(e) => {
+                                                    if (e.target.value) {
+                                                        const preset = CHART_PRESETS.find(p => p.label === e.target.value);
+                                                        if (preset) applyPresetCombo(preset.value);
+                                                    }
+                                                }}
+                                                value={CHART_PRESETS.find(p => JSON.stringify(p.value) === JSON.stringify(fourCharts))?.label || ''}
+                                                className="text-[11px] font-bold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-300 rounded-lg px-2 py-1 outline-none cursor-pointer transition-colors max-w-[190px] sm:max-w-[220px] truncate"
+                                            >
+                                                <option value="">-- Quick Combo Presets --</option>
+                                                {CHART_PRESETS.map((p, idx) => (
+                                                    <option key={idx} value={p.label}>{p.label}</option>
+                                                ))}
+                                            </select>
+                                        </div>
                                     </div>
-                                    )}
-                                   {/* PRASHNA FORM OR ACTUAL CHARTS */}
-                {viewMode === 'prashna' ? (
-                  showPrashnaChart && prashnaChartData ? (
-                            <div className="flex flex-col items-center w-full h-full min-h-[300px]">
-                                 <div className="w-full flex justify-between items-center mb-4">
-                              <h3 className="font-bold text-emerald-800 text-sm md:text-base border-b-2 border-emerald-500 pb-1">
-                                  Prashna: {prashnaChartData.city}
-                              </h3>
-                              
-                              <div className="flex gap-2">
-                                  <button 
-                                      onClick={getOverallPrashnaReading}
-                                      className="text-[10px] md:text-xs bg-purple-100 hover:bg-purple-200 border border-purple-300 px-3 py-1 rounded-full text-purple-800 font-bold transition-all shadow-sm flex items-center gap-1"
-                                  >
-                                      <span>✨</span> Get Overall AI Reading
-                                  </button>
-                
-                                  <button 
-                                      onClick={() => setShowPrashnaChart(false)}
-                                      className="text-[10px] md:text-xs bg-slate-200 hover:bg-slate-300 px-3 py-1 rounded-full text-slate-700 font-bold transition-colors"
-                                  >
-                                      ← Back
-                                  </button>
-                              </div>
-                          </div>
-                                 
-                                 {isSouthIndian ? (
-                                  <SouthIndianChart 
-                                    planets={prashnaChartData.planets} 
-                                    lagnaIndex={prashnaChartData.lagnaIndex} 
-                                    onSymbolClick={handleSymbolClick} 
-                                    chartType="prashna" 
-                                    viewMode="prashna"
-                                    avData={null}
-                                  />
-                                 ) : (
-                                  <NorthIndianChart 
-                                    planets={prashnaChartData.planets} 
-                                    lagnaIndex={prashnaChartData.lagnaIndex} 
-                                    onSymbolClick={handleSymbolClick} 
-                                    chartType="prashna" 
-                                    viewMode="prashna"
-                                    avData={null}
-                                  />
-                                 )}
-                                 
-                            </div>
-                        ) : (
-                    <div className="w-full max-w-md mx-auto flex flex-col gap-5 mt-2 mb-4 text-left">
-                            <h3 className="font-bold text-xl text-emerald-800 text-center border-b pb-2">Ask a Prashna</h3>
-                
-                            {/* 1. THE FAQ & QUESTION BOX */}
-                            <div>
-                                <label className="block text-[10px] font-bold text-slate-500 mb-1 tracking-wider uppercase">The Question</label>
-                                
-                                {/* FAQ Dropdown */}
-                                <select 
-                                    className="w-full p-2 mb-2 border border-emerald-300 rounded text-sm focus:border-emerald-500 outline-none bg-emerald-50 text-emerald-900 font-semibold cursor-pointer"
-                                    onChange={(e) => {
-                                        if (e.target.value) setPrashnaDetails({...prashnaDetails, question: e.target.value});
-                                    }}
-                                >
-                                    <option value="">-- Select a Common FAQ --</option>
-                                    
-                                    <optgroup label="Career & Job">
-                                        <option value="Will I receive a job offer from the company I interviewed with last week?">Will I receive a job offer from the interviewed company?</option>
-                                        <option value="Should I accept the offer at Company A or wait for the offer at Company B?">Should I accept Offer A or wait for Offer B?</option>
-                                        <option value="Will I be promoted in the next 3 months?">Will I be promoted in the next 3 months?</option>
-                                        <option value="Should I start my own business at this time?">Should I start my own business at this time?</option>
-                                    </optgroup>
-                
-                                    <optgroup label="Marriage & Relationships">
-                                        <option value="Will my current relationship lead to marriage?">Will my current relationship lead to marriage?</option>
-                                        <option value="Will I get married within the next 6-12 months?">Will I get married within the next 6-12 months?</option>
-                                        <option value="Is this partner compatible for a long-term commitment?">Is this partner compatible for long-term commitment?</option>
-                                    </optgroup>
-                
-                                    <optgroup label="Finance & Property">
-                                        <option value="Will my pending business loan be approved within 30 days?">Will my pending business loan be approved soon?</option>
-                                        <option value="Should I invest in the stock market this week?">Should I invest in the stock market this week?</option>
-                                        <option value="Will the property purchase deal close in my favor?">Will the property purchase deal close in my favor?</option>
-                                    </optgroup>
-                
-                                    <optgroup label="Health">
-                                        <option value="Will I recover from this illness within a specific timeframe?">Will I recover from this illness soon?</option>
-                                        <option value="Will my upcoming surgery be successful without complications?">Will my upcoming surgery be successful?</option>
-                                    </optgroup>
-                
-                                    <optgroup label="Travel">
-                                        <option value="Will my visa application be approved?">Will my visa application be approved?</option>
-                                        <option value="Should I move abroad for work at this time?">Should I move abroad for work at this time?</option>
-                                    </optgroup>
-                
-                                    <optgroup label="Lost Items">
-                                        <option value="Will I find my lost item?">Will I find my lost item?</option>
-                                        <option value="Where should I look for my misplaced wallet?">Where should I look for my misplaced wallet?</option>
-                                    </optgroup>
-                                </select>
-                                
-                                {/* Custom Text Input */}
-                                <input type="text" placeholder="...or type a custom question here" 
-                                    className="w-full p-2 border border-slate-300 rounded focus:border-emerald-500 outline-none text-sm"
-                                    value={prashnaDetails.question}
-                                    onChange={(e) => setPrashnaDetails({...prashnaDetails, question: e.target.value})}
-                                />
-                            </div>
-                
-                            {/* 2. DATE & TIME */}
-                            <div className="flex gap-2 items-end">
-                                <div className="flex-1">
-                                    <label className="block text-[10px] font-bold text-slate-500 mb-1 tracking-wider uppercase">Date</label>
-                                    <input type="date" className="w-full p-2 border border-slate-300 rounded text-sm focus:border-emerald-500 outline-none"
-                                        value={prashnaDetails.date}
-                                        onChange={(e) => setPrashnaDetails({...prashnaDetails, date: e.target.value})}
-                                    />
-                                </div>
-                                <div className="flex-1">
-                                    <label className="block text-[10px] font-bold text-slate-500 mb-1 tracking-wider uppercase">Time</label>
-                                    <input type="time" className="w-full p-2 border border-slate-300 rounded text-sm focus:border-emerald-500 outline-none"
-                                        value={prashnaDetails.time}
-                                        onChange={(e) => setPrashnaDetails({...prashnaDetails, time: e.target.value})}
-                                    />
-                                </div>
-                                <button
-                                    onClick={() => {
-                                        const now = new Date();
-                                        const offset = now.getTimezoneOffset();
-                                        now.setMinutes(now.getMinutes() - offset);
-                                        const localISOTime = now.toISOString().slice(0,16);
-                                        setPrashnaDetails({
-                                            ...prashnaDetails,
-                                            date: localISOTime.split('T')[0],
-                                            time: localISOTime.split('T')[1]
-                                        });
-                                    }}
-                                    className="bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-bold py-2 px-3 rounded text-sm h-[38px] transition-colors"
-                                >
-                                    Set Now
-                                </button>
-                            </div>
-                
-                            {/* 3. AUTO LOCATION BADGE */}
-                            <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 flex items-center gap-2 text-sm text-slate-600">
-                                <span>📍</span>
-                                <span>Client location synced: <b>{userData?.formData?.currentCity || userData?.formData?.city || "Hyderabad"}</b></span>
-                            </div>
-                
-                            {/* 4. GENERATE BUTTON */}
-                            <button
-                                className="w-full mt-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 px-4 rounded-xl shadow transition-colors flex justify-center items-center gap-2"
-                                onClick={generatePrashnaChart}
-                            >
-                                <span>GENERATE PRASHNA CHART</span> <span>✨</span>
-                            </button>
-                        </div>
-                )) : isSouthIndian ? (
-                  <SouthIndianChart 
-                    planets={viewMode === 'natal' ? natalPlanets : transits} 
-                    lagnaIndex={lagnaIndex} 
-                    onSymbolClick={handleSymbolClick} 
-                    chartType={viewMode === 'natal' ? 'natal' : (viewMode === 'transit' ? 'transit' : 'sav')} 
-                    viewMode={viewMode}
-                    avData={ashtakavargaData}
-                  />
-                ) : (
-                  <NorthIndianChart 
-                    planets={viewMode === 'natal' ? natalPlanets : transits} 
-                    lagnaIndex={lagnaIndex} 
-                    onSymbolClick={handleSymbolClick} 
-                    chartType={viewMode === 'natal' ? 'natal' : (viewMode === 'transit' ? 'transit' : 'sav')} 
-                    viewMode={viewMode}
-                    avData={ashtakavargaData}
-                  />
-                )}
-                                </div>
-                            </div>
-                              
-                
-                            {/* 1B. SUB CHARTS (Row 2 Left) */}
-                            {isExpert && !isGuestMode && (
-                            <div className="col-span-1 md:col-span-2 lg:col-span-4 lg:col-start-1 lg:row-start-2 xl:col-span-2 xl:col-start-1 xl:row-start-2">
-                                <div className="flex flex-col items-center justify-center gap-2 w-full bg-white p-6 rounded-2xl shadow-sm border border-slate-200 h-full">
-                                    <div className="flex bg-slate-200 rounded-full p-1 text-[10px] md:text-xs font-bold w-full max-w-md overflow-x-auto no-scrollbar mb-2">
-                                        <button onClick={()=>setSubChart('d9')} className={`flex-1 px-3 py-1.5 rounded-full whitespace-nowrap transition-colors ${subChart==='d9'?'bg-purple-600 text-white shadow':'text-slate-600 hover:bg-slate-300'}`}>D9 (Navamsha)</button>
-                                        <button onClick={()=>setSubChart('d10')} className={`flex-1 px-3 py-1.5 rounded-full whitespace-nowrap transition-colors ${subChart==='d10'?'bg-blue-600 text-white shadow':'text-slate-600 hover:bg-slate-300'}`}>D10 (Dashamsha)</button>
-                                        <button onClick={()=>setSubChart('d6')} className={`flex-1 px-3 py-1.5 rounded-full whitespace-nowrap transition-colors ${subChart==='d6'?'bg-red-600 text-white shadow':'text-slate-600 hover:bg-slate-300'}`}>D6 (Shashthamsha)</button>
-                                        <button onClick={()=>setSubChart('d20')} className={`flex-1 px-3 py-1.5 rounded-full whitespace-nowrap transition-colors ${subChart==='d20'?'bg-emerald-600 text-white shadow':'text-slate-600 hover:bg-slate-300'}`}>D20 (Vimshamsha)</button>
+
+                                    {/* View Mode Toggle: 2x2 Grid vs Single Focus */}
+                                    <div className="flex items-center gap-1.5">
+                                        <div className="flex bg-slate-100 p-0.5 rounded-full border border-slate-200 text-[10px] font-bold">
+                                            <button
+                                                type="button"
+                                                onClick={() => setLayoutMode('grid')}
+                                                className={`px-2.5 py-1 rounded-full transition-colors flex items-center gap-1 cursor-pointer ${layoutMode === 'grid' ? 'bg-amber-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
+                                            >
+                                                <LayoutGrid size={11} /> 2×2 Grid
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setActiveSingleChart(fourCharts[0] || 'natal');
+                                                    setLayoutMode('single');
+                                                }}
+                                                className={`px-2.5 py-1 rounded-full transition-colors flex items-center gap-1 cursor-pointer ${layoutMode === 'single' ? 'bg-amber-600 text-white shadow-2xs' : 'text-slate-600 hover:text-slate-900'}`}
+                                            >
+                                                <Maximize2 size={11} /> Single
+                                            </button>
+                                        </div>
                                     </div>
-                                    {subChart === 'd9' ? (isSouthIndian ? <SouthIndianChart planets={d9Planets} lagnaIndex={d9LagnaIndex} onSymbolClick={handleSymbolClick} chartType="d9" /> : <NorthIndianChart planets={d9Planets} lagnaIndex={d9LagnaIndex} onSymbolClick={handleSymbolClick} chartType="d9" />) : null}
-                                    {subChart === 'd10' ? (isSouthIndian ? <SouthIndianChart planets={d10Planets} lagnaIndex={d10LagnaIndex} onSymbolClick={handleSymbolClick} chartType="d10" /> : <NorthIndianChart planets={d10Planets} lagnaIndex={d10LagnaIndex} onSymbolClick={handleSymbolClick} chartType="d10" />) : null}
-                                    {subChart === 'd6' ? (isSouthIndian ? <SouthIndianChart planets={d6Planets} lagnaIndex={d6LagnaIndex} onSymbolClick={handleSymbolClick} chartType="d6" /> : <NorthIndianChart planets={d6Planets} lagnaIndex={d6LagnaIndex} onSymbolClick={handleSymbolClick} chartType="d6" />) : null}
-                                    {subChart === 'd20' ? (isSouthIndian ? <SouthIndianChart planets={d20Planets} lagnaIndex={d20LagnaIndex} onSymbolClick={handleSymbolClick} chartType="d20" /> : <NorthIndianChart planets={d20Planets} lagnaIndex={d20LagnaIndex} onSymbolClick={handleSymbolClick} chartType="d20" />) : null}
                                 </div>
+
+                                {/* ROTATED LAGNA NOTIFICATION */}
+                                {rotatedLagnaIndex !== null && (
+                                    <div className="w-full flex items-center justify-between bg-amber-50 border border-amber-300 text-amber-900 px-3.5 py-1.5 rounded-xl text-xs font-bold shadow-2xs transition-all shrink-0">
+                                        <div className="flex items-center gap-2 truncate">
+                                            <span className="text-amber-600 font-extrabold text-sm">🔄</span>
+                                            <span>Rotated Lagna: <b className="text-amber-800 font-extrabold">{safeStr(AstroEngine.SIDEREAL_RASIS[rotatedLagnaIndex])}</b> <span className="text-[10px] text-amber-700 font-medium font-mono">({getLagnaLabel(rotatedLagnaIndex)})</span></span>
+                                        </div>
+                                        <button 
+                                            type="button"
+                                            onClick={() => setRotatedLagnaIndex(null)}
+                                            className="bg-amber-800 hover:bg-amber-900 text-white px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase tracking-wider transition-colors shrink-0 shadow-2xs cursor-pointer"
+                                        >
+                                            ↺ Reset
+                                        </button>
+                                    </div>
+                                )}
+
+                                {/* CHART DISPLAY: 2x2 GRID (DEFAULT) OR SINGLE FOCUS */}
+                                {layoutMode === 'grid' ? (
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 flex-1 content-start">
+                                        {[
+                                            { slot: 0, label: "Top Left" },
+                                            { slot: 1, label: "Top Right" },
+                                            { slot: 2, label: "Bottom Left" },
+                                            { slot: 3, label: "Bottom Right" }
+                                        ].map(({ slot, label }) => {
+                                            const chartKey = fourCharts[slot] || (slot === 0 ? 'natal' : slot === 1 ? 'transit' : slot === 2 ? 'd9' : 'd10');
+                                            const cfg = getChartConfig(chartKey);
+                                            const isPrashna = chartKey === 'prashna';
+                                            const showPrashnaForm = isPrashna && (!prashnaChartData || showPrashnaFormInSlot === slot);
+
+                                            return (
+                                                <div key={`chart-slot-${slot}`} className="bg-white p-3 rounded-2xl shadow-sm border border-slate-200 flex flex-col items-center justify-between min-h-0 relative hover:border-amber-300 transition-colors">
+                                                    {/* Slot Header with Dropdown */}
+                                                    <div className="w-full flex items-center justify-between gap-1.5 mb-2 pb-2 border-b border-slate-100">
+                                                        <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                                                            <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 shrink-0 font-mono">
+                                                                {label}
+                                                            </span>
+                                                            <select
+                                                                value={chartKey}
+                                                                onChange={(e) => handleChartSlotChange(slot, e.target.value)}
+                                                                className="text-[11px] md:text-xs font-bold text-slate-800 bg-slate-50 hover:bg-slate-100 border border-slate-300 focus:border-amber-500 rounded-lg px-2 py-1 outline-none cursor-pointer transition-colors shadow-2xs font-sans max-w-[170px] sm:max-w-[210px] truncate"
+                                                            >
+                                                                <optgroup label="🌟 Primary Charts">
+                                                                    <option value="natal">Natal (D1) • Birth Chart</option>
+                                                                    <option value="transit">Transit (Gochar) • Realtime</option>
+                                                                    <option value="moon">Moon Chart • Chandra Kundali</option>
+                                                                    <option value="sav">SAV • Sarvashtakavarga</option>
+                                                                    <option value="prashna">Prashna • Horary Query</option>
+                                                                </optgroup>
+                                                                <optgroup label="🏠 Bhava Chalit">
+                                                                    <option value="bhav_vedic">Vedic Bhava Chalit • 15° Paddhati</option>
+                                                                    <option value="bhav_kp">KP Cuspal Bhava Chalit • Placidus</option>
+                                                                </optgroup>
+                                                                <optgroup label="🎯 Core Divisional Charts">
+                                                                    <option value="d9">D9 (Navamsha) • Spouse & Destiny</option>
+                                                                    <option value="d10">D10 (Dashamsha) • Career & Fame</option>
+                                                                    <option value="d7">D7 (Saptamsha) • Children & Progeny</option>
+                                                                    <option value="d6">D6 (Shashthamsha) • Health & Debts</option>
+                                                                </optgroup>
+                                                                <optgroup label="📜 Shodashvarga & Higher">
+                                                                    <option value="d2">D2 (Hora) • Wealth & Assets</option>
+                                                                    <option value="d3">D3 (Drekkana) • Siblings & Vitality</option>
+                                                                    <option value="d4">D4 (Chaturthamsha) • Home & Fortune</option>
+                                                                    <option value="d11">D11 (Rudramsha) • Gains & Recovery</option>
+                                                                    <option value="d12">D12 (Dwadashamsha) • Parents & Lineage</option>
+                                                                    <option value="d16">D16 (Shodashamsha) • Vehicles & Comfort</option>
+                                                                    <option value="d20">D20 (Vimshamsha) • Devotion & Worship</option>
+                                                                    <option value="d24">D24 (Chaturvimshamsha) • Intellect</option>
+                                                                    <option value="d27">D27 (Saptavimshamsha) • Core Strengths</option>
+                                                                    <option value="d30">D30 (Trimshamsha) • Arishta & Evils</option>
+                                                                    <option value="d60">D60 (Shashtiamsha) • Past Life Karma</option>
+                                                                </optgroup>
+                                                            </select>
+                                                        </div>
+
+                                                        <div className="flex items-center gap-1 shrink-0">
+                                                            {isPrashna && prashnaChartData && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={getOverallPrashnaReading}
+                                                                    className="text-[9px] bg-purple-100 hover:bg-purple-200 border border-purple-300 px-2 py-0.5 rounded-full text-purple-800 font-bold transition-all flex items-center gap-1 cursor-pointer"
+                                                                    title="Get Overall Prashna AI Reading"
+                                                                >
+                                                                    <span>✨</span> AI
+                                                                </button>
+                                                            )}
+                                                            {isPrashna && prashnaChartData && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setShowPrashnaFormInSlot(showPrashnaFormInSlot === slot ? null : slot)}
+                                                                    className="text-[9px] bg-slate-100 hover:bg-slate-200 text-slate-700 px-1.5 py-0.5 rounded font-bold cursor-pointer"
+                                                                    title="Ask a new question"
+                                                                >
+                                                                    Query
+                                                                </button>
+                                                            )}
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setActiveSingleChart(chartKey);
+                                                                    setLayoutMode('single');
+                                                                }}
+                                                                className="p-1 text-slate-400 hover:text-amber-700 hover:bg-amber-50 rounded transition-colors cursor-pointer"
+                                                                title="Focus this chart in full view"
+                                                                aria-label="Focus chart"
+                                                            >
+                                                                <Maximize2 size={13} />
+                                                            </button>
+                                                        </div>
+                                                    </div>
+
+                                                    {/* Slot Body: Prashna Form OR Actual Chart */}
+                                                    <div className="flex-1 flex flex-col items-center justify-center w-full min-h-0">
+                                                        {showPrashnaForm ? (
+                                                            <div className="w-full max-w-sm mx-auto flex flex-col gap-2.5 py-2 text-left">
+                                                                <h4 className="font-bold text-xs text-emerald-800 text-center border-b pb-1">Ask a Prashna</h4>
+                                                                <div>
+                                                                    <label className="block text-[9px] font-bold text-slate-500 mb-0.5 uppercase">Question</label>
+                                                                    <select
+                                                                        className="w-full p-1.5 mb-1.5 border border-emerald-300 rounded text-xs focus:border-emerald-500 outline-none bg-emerald-50 text-emerald-900 font-semibold cursor-pointer"
+                                                                        onChange={(e) => {
+                                                                            if (e.target.value) setPrashnaDetails({ ...prashnaDetails, question: e.target.value });
+                                                                        }}
+                                                                    >
+                                                                        <option value="">-- Select Common FAQ --</option>
+                                                                        <optgroup label="Career & Job">
+                                                                            <option value="Will I receive a job offer from the company I interviewed with last week?">Will I receive a job offer?</option>
+                                                                            <option value="Will I be promoted in the next 3 months?">Will I be promoted soon?</option>
+                                                                            <option value="Should I start my own business at this time?">Should I start business now?</option>
+                                                                        </optgroup>
+                                                                        <optgroup label="Relationships">
+                                                                            <option value="Will my current relationship lead to marriage?">Will relationship lead to marriage?</option>
+                                                                            <option value="Will I get married within the next 6-12 months?">Will I marry in 6-12 months?</option>
+                                                                        </optgroup>
+                                                                        <optgroup label="Finance & Property">
+                                                                            <option value="Will my pending business loan be approved within 30 days?">Will loan/deal close favorably?</option>
+                                                                            <option value="Should I invest in the stock market this week?">Should I invest this week?</option>
+                                                                        </optgroup>
+                                                                        <optgroup label="Health & Travel">
+                                                                            <option value="Will I recover from this illness within a specific timeframe?">Will I recover from illness soon?</option>
+                                                                            <option value="Will my visa application be approved?">Will visa be approved?</option>
+                                                                        </optgroup>
+                                                                    </select>
+                                                                    <input
+                                                                        type="text"
+                                                                        placeholder="...or type custom question"
+                                                                        className="w-full p-1.5 border border-slate-300 rounded text-xs focus:border-emerald-500 outline-none"
+                                                                        value={prashnaDetails.question}
+                                                                        onChange={(e) => setPrashnaDetails({ ...prashnaDetails, question: e.target.value })}
+                                                                    />
+                                                                </div>
+
+                                                                <div className="flex gap-1.5 items-end">
+                                                                    <div className="flex-1">
+                                                                        <label className="block text-[9px] font-bold text-slate-500 mb-0.5 uppercase">Date</label>
+                                                                        <input
+                                                                            type="date"
+                                                                            className="w-full p-1 border border-slate-300 rounded text-xs focus:border-emerald-500 outline-none"
+                                                                            value={prashnaDetails.date}
+                                                                            onChange={(e) => setPrashnaDetails({ ...prashnaDetails, date: e.target.value })}
+                                                                        />
+                                                                    </div>
+                                                                    <div className="flex-1">
+                                                                        <label className="block text-[9px] font-bold text-slate-500 mb-0.5 uppercase">Time</label>
+                                                                        <input
+                                                                            type="time"
+                                                                            className="w-full p-1 border border-slate-300 rounded text-xs focus:border-emerald-500 outline-none"
+                                                                            value={prashnaDetails.time}
+                                                                            onChange={(e) => setPrashnaDetails({ ...prashnaDetails, time: e.target.value })}
+                                                                        />
+                                                                    </div>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => {
+                                                                            const now = new Date();
+                                                                            const offset = now.getTimezoneOffset();
+                                                                            now.setMinutes(now.getMinutes() - offset);
+                                                                            const localISOTime = now.toISOString().slice(0, 16);
+                                                                            setPrashnaDetails({
+                                                                                ...prashnaDetails,
+                                                                                date: localISOTime.split('T')[0],
+                                                                                time: localISOTime.split('T')[1]
+                                                                            });
+                                                                        }}
+                                                                        className="bg-emerald-100 hover:bg-emerald-200 text-emerald-800 font-bold py-1 px-2 rounded text-xs transition-colors shrink-0 cursor-pointer"
+                                                                    >
+                                                                        Now
+                                                                    </button>
+                                                                </div>
+
+                                                                <button
+                                                                    type="button"
+                                                                    className="w-full mt-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2 px-3 rounded-lg text-xs shadow transition-colors flex justify-center items-center gap-1.5 cursor-pointer"
+                                                                    onClick={() => {
+                                                                        generatePrashnaChart();
+                                                                        setShowPrashnaFormInSlot(null);
+                                                                    }}
+                                                                >
+                                                                    <span>Generate Prashna Chart</span> <span>✨</span>
+                                                                </button>
+                                                            </div>
+                                                        ) : (
+                                                            <div className="flex items-center justify-center w-full">
+                                                                {isSouthIndian ? (
+                                                                    <SouthIndianChart
+                                                                        planets={cfg.planets}
+                                                                        lagnaIndex={cfg.lagnaIndex}
+                                                                        lagnaDegree={cfg.lagnaDegree}
+                                                                        onSymbolClick={handleSymbolClick}
+                                                                        chartType={cfg.chartType}
+                                                                        viewMode={cfg.viewMode}
+                                                                        avData={cfg.avData}
+                                                                        onHouseContextMenu={handleHouseContextMenu}
+                                                                        onPlanetContextMenu={handlePlanetContextMenu}
+                                                                        customSize="w-[240px] h-[240px] sm:w-[260px] sm:h-[260px] md:w-[275px] md:h-[275px] xl:w-[290px] xl:h-[290px] 2xl:w-[325px] 2xl:h-[325px]"
+                                                                        customTitle={cfg.badge}
+                                                                    />
+                                                                ) : (
+                                                                    <NorthIndianChart
+                                                                        planets={cfg.planets}
+                                                                        lagnaIndex={cfg.lagnaIndex}
+                                                                        lagnaDegree={cfg.lagnaDegree}
+                                                                        onSymbolClick={handleSymbolClick}
+                                                                        chartType={cfg.chartType}
+                                                                        viewMode={cfg.viewMode}
+                                                                        avData={cfg.avData}
+                                                                        onHouseContextMenu={handleHouseContextMenu}
+                                                                        onPlanetContextMenu={handlePlanetContextMenu}
+                                                                        customSize="w-[240px] h-[240px] sm:w-[260px] sm:h-[260px] md:w-[275px] md:h-[275px] xl:w-[290px] xl:h-[290px] 2xl:w-[325px] 2xl:h-[325px]"
+                                                                        customTitle={cfg.badge}
+                                                                    />
+                                                                )}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                ) : (
+                                    <div className="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex flex-col items-center justify-center gap-3 flex-1 min-h-[450px]">
+                                        <div className="w-full flex items-center justify-between border-b pb-3">
+                                            <div className="flex items-center gap-2">
+                                                <span className="text-xs font-bold text-slate-500 uppercase">Viewing Chart:</span>
+                                                <select
+                                                    value={activeSingleChart}
+                                                    onChange={(e) => setActiveSingleChart(e.target.value)}
+                                                    className="text-xs font-bold text-slate-800 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded-lg px-2.5 py-1.5 outline-none cursor-pointer transition-colors shadow-2xs font-sans"
+                                                >
+                                                    <optgroup label="🌟 Primary Charts">
+                                                        <option value="natal">Natal (D1) • Birth Chart</option>
+                                                        <option value="transit">Transit (Gochar) • Realtime</option>
+                                                        <option value="moon">Moon Chart • Chandra Kundali</option>
+                                                        <option value="sav">SAV • Sarvashtakavarga</option>
+                                                        <option value="prashna">Prashna • Horary Query</option>
+                                                    </optgroup>
+                                                    <optgroup label="🏠 Bhava Chalit">
+                                                        <option value="bhav_vedic">Vedic Bhava Chalit • 15° Paddhati</option>
+                                                        <option value="bhav_kp">KP Cuspal Bhava Chalit • Placidus</option>
+                                                    </optgroup>
+                                                    <optgroup label="🎯 Core Divisional Charts">
+                                                        <option value="d9">D9 (Navamsha) • Spouse & Destiny</option>
+                                                        <option value="d10">D10 (Dashamsha) • Career & Fame</option>
+                                                        <option value="d7">D7 (Saptamsha) • Children & Progeny</option>
+                                                        <option value="d6">D6 (Shashthamsha) • Health & Debts</option>
+                                                    </optgroup>
+                                                    <optgroup label="📜 Shodashvarga & Higher">
+                                                        <option value="d2">D2 (Hora) • Wealth & Assets</option>
+                                                        <option value="d3">D3 (Drekkana) • Siblings & Vitality</option>
+                                                        <option value="d4">D4 (Chaturthamsha) • Home & Fortune</option>
+                                                        <option value="d11">D11 (Rudramsha) • Gains & Recovery</option>
+                                                        <option value="d12">D12 (Dwadashamsha) • Parents & Lineage</option>
+                                                        <option value="d16">D16 (Shodashamsha) • Vehicles & Comfort</option>
+                                                        <option value="d20">D20 (Vimshamsha) • Devotion & Worship</option>
+                                                        <option value="d24">D24 (Chaturvimshamsha) • Intellect</option>
+                                                        <option value="d27">D27 (Saptavimshamsha) • Core Strengths</option>
+                                                        <option value="d30">D30 (Trimshamsha) • Arishta & Evils</option>
+                                                        <option value="d60">D60 (Shashtiamsha) • Past Life Karma</option>
+                                                    </optgroup>
+                                                </select>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => setLayoutMode('grid')}
+                                                className="text-xs bg-amber-100 hover:bg-amber-200 text-amber-800 font-bold px-3 py-1.5 rounded-full transition-colors flex items-center gap-1.5 cursor-pointer"
+                                            >
+                                                <LayoutGrid size={13} /> Back to 4-Chart Grid
+                                            </button>
+                                        </div>
+
+                                        <div className="py-2 flex items-center justify-center flex-1">
+                                            {(() => {
+                                                const singleCfg = getChartConfig(activeSingleChart);
+                                                return isSouthIndian ? (
+                                                    <SouthIndianChart
+                                                        planets={singleCfg.planets}
+                                                        lagnaIndex={singleCfg.lagnaIndex}
+                                                        lagnaDegree={singleCfg.lagnaDegree}
+                                                        onSymbolClick={handleSymbolClick}
+                                                        chartType={singleCfg.chartType}
+                                                        viewMode={singleCfg.viewMode}
+                                                        avData={singleCfg.avData}
+                                                        onHouseContextMenu={handleHouseContextMenu}
+                                                        onPlanetContextMenu={handlePlanetContextMenu}
+                                                        customSize="w-[310px] h-[310px] sm:w-[350px] sm:h-[350px] md:w-[390px] md:h-[390px] xl:w-[420px] xl:h-[420px]"
+                                                        customTitle={singleCfg.badge}
+                                                    />
+                                                ) : (
+                                                    <NorthIndianChart
+                                                        planets={singleCfg.planets}
+                                                        lagnaIndex={singleCfg.lagnaIndex}
+                                                        lagnaDegree={singleCfg.lagnaDegree}
+                                                        onSymbolClick={handleSymbolClick}
+                                                        chartType={singleCfg.chartType}
+                                                        viewMode={singleCfg.viewMode}
+                                                        avData={singleCfg.avData}
+                                                        onHouseContextMenu={handleHouseContextMenu}
+                                                        onPlanetContextMenu={handlePlanetContextMenu}
+                                                        customSize="w-[310px] h-[310px] sm:w-[350px] sm:h-[350px] md:w-[390px] md:h-[390px] xl:w-[420px] xl:h-[420px]"
+                                                        customTitle={singleCfg.badge}
+                                                    />
+                                                );
+                                            })()}
+                                        </div>
+                                    </div>
+                                )}
                             </div>
-                            )}
                 
                             {!isGuestMode && (
                 <>
                             {/* 2. MID-TOP: Panchang & Functional Nature / Shadbala */}
-                            {isExpert && (panchang || functionalNature) ? (
+                            {(panchang || natalPanchang || functionalNature || shadbalaScores) ? (
                             <div className="flex flex-col gap-4 col-span-1 md:col-span-2 lg:col-span-2 lg:col-start-5 lg:row-start-1 xl:col-span-1 xl:col-start-3 xl:row-start-1 h-full">
                                 
                                 {/* PANCHANG READOUT */}
@@ -2666,6 +4345,12 @@ RULES FOR THIS READING:
                                             <div className="text-[10px] font-bold text-slate-400 uppercase mb-2">Malefics</div>
                                             <div className="flex flex-wrap gap-2">{functionalNature.mal.length === 0 ? <span className="text-[11px] text-slate-400 italic">None</span> : functionalNature.mal.map(p => (<span key={`mal-${p}`} onClick={() => handleSymbolClick({ title: `${p} as Malefic`, subtitle: `Functional Role`, text: `${p} acts as a challenging force for this Ascendant.`, promptData: { type: 'functional', planet: p, role: 'Malefic' }})} className="text-[11px] font-bold px-2 py-1 rounded bg-red-50 border border-red-200 cursor-pointer hover:bg-red-100 hover:shadow-sm transition-all">{String(p)}</span>))}</div>
                                         </div>
+                                        {functionalNature.mixed?.length > 0 && (
+                                        <div>
+                                            <div className="text-[10px] font-bold text-slate-400 uppercase mb-2">Mixed</div>
+                                            <div className="flex flex-wrap gap-2">{functionalNature.mixed.map(p => (<span key={`mixed-${p}`} onClick={() => handleSymbolClick({ title: `${p} with Mixed Functional Role`, subtitle: `Functional Role`, text: `${p} has mixed functional lordship for this Ascendant.`, promptData: { type: 'functional', planet: p, role: 'Mixed' }})} className="text-[11px] font-bold px-2 py-1 rounded bg-amber-50 border border-amber-200 cursor-pointer hover:bg-amber-100 hover:shadow-sm transition-all">{String(p)}</span>))}</div>
+                                        </div>
+                                        )}
                                         <div className="grid grid-cols-2 gap-3 pt-3 border-t border-slate-100 mt-auto shrink-0">
                                             <div>
                                                 <div className="text-[10px] font-bold text-slate-400 uppercase mb-2">Maraka</div>
@@ -2707,222 +4392,220 @@ RULES FOR THIS READING:
                             ) : null}
                 
                             {/* 3. DASA TABLE & TIME CONTROL */}
-                        {isExpert ? (
-                          <div className="col-span-1 md:col-span-1 lg:col-span-3 lg:col-start-1 lg:row-start-3 xl:col-span-1 xl:col-start-4 xl:row-start-1 flex flex-col gap-4 h-full">
-                            
-                            {/* DASA BOX (Restricted height to align with Panchang, scrollable inner content) */}
-                            <div className="bg-white border-2 border-green-800 rounded-2xl overflow-hidden shadow-sm w-full h-[220px] flex flex-col">
-                              <div className="bg-green-800 text-white px-4 py-3 text-xs font-bold uppercase flex items-center gap-2 shrink-0"><Sparkles size={14}/> Vimshottari Dasa</div>
+                            <div className="col-span-1 md:col-span-1 lg:col-span-3 lg:col-start-1 lg:row-start-3 xl:col-span-1 xl:col-start-4 xl:row-start-1 flex flex-col gap-4 h-full">
                               
-                              <div className="bg-slate-50 flex-1 overflow-y-auto p-3 custom-scrollbar">
-                                {upcomingDasas.filter(dasa => {
-                                  // If no Date of Death exists, show all. Otherwise, hide dasas that start after DOD.
-                                  if (!userData?.formData?.dod) return true;
-                                  return new Date(dasa.dateStr) <= new Date(userData.formData.dod);
-                                }).map((dasa, i) => {
-                                  const md = String(AstroEngine.PLANET_SHORTS[dasa.planets[0]]);
-                                  const ad = String(AstroEngine.PLANET_SHORTS[dasa.planets[1]]);
-                                  const isCurrent = currentDasa && currentDasa.mahadasha === dasa.planets[0] && currentDasa.antardasha === dasa.planets[1];
-                
-                                  return (
-                                    <details key={i} className={`mb-2 border rounded-xl shadow-sm group transition-all ${isCurrent ? 'bg-green-50 border-green-400 ring-1 ring-green-400' : 'bg-white border-slate-200'}`}>
-                                      <summary className="list-none cursor-pointer p-3 text-sm font-bold flex items-center hover:bg-slate-50 transition-colors rounded-xl outline-none">
-                                        <span className={`text-[10px] mr-3 transition-transform duration-200 group-open:rotate-90 ${isCurrent ? 'text-green-600' : 'text-blue-500'}`}>▶</span>
-                                        <span className={`w-7 text-center ${AstroEngine.PLANET_TEXT_COLORS[dasa.planets[0]] || 'text-slate-700'}`}>{md}</span>
-                                        <span className="text-slate-300 mx-1">▶</span>
-                                        <span className={`w-7 text-center ${AstroEngine.PLANET_TEXT_COLORS[dasa.planets[1]] || 'text-slate-700'}`}>{ad}</span>
-                                        <span className={`ml-auto text-xs ${isCurrent ? 'text-green-700 font-extrabold' : 'text-slate-500 font-normal'}`}>
-                                          {isCurrent ? 'CURRENT' : String(dasa.dateStr)}
-                                        </span>
-                                      </summary>
+                              {/* DASA BOX (Restricted height to align with Panchang, scrollable inner content) */}
+                              <div className="bg-white border-2 border-green-800 rounded-2xl overflow-hidden shadow-sm w-full h-[220px] flex flex-col">
+                                <div className="bg-green-800 text-white px-4 py-3 text-xs font-bold uppercase flex items-center gap-2 shrink-0"><Sparkles size={14}/> Vimshottari Dasa</div>
+                                
+                                <div className="bg-slate-50 flex-1 overflow-y-auto p-3 custom-scrollbar">
+                                  {upcomingDasas.filter(dasa => {
+                                    // If no Date of Death exists, show all. Otherwise, hide dasas that start after DOD.
+                                    if (!userData?.formData?.dod) return true;
+                                    return new Date(dasa.dateStr) <= new Date(userData.formData.dod);
+                                  }).map((dasa, i) => {
+                                    const md = String(AstroEngine.PLANET_SHORTS[dasa.planets[0]]);
+                                    const ad = String(AstroEngine.PLANET_SHORTS[dasa.planets[1]]);
+                                    const isCurrent = currentDasa && currentDasa.mahadasha === dasa.planets[0] && currentDasa.antardasha === dasa.planets[1];
+                  
+                                    return (
+                                      <details key={i} className={`mb-2 border rounded-xl shadow-sm group transition-all ${isCurrent ? 'bg-green-50 border-green-400 ring-1 ring-green-400' : 'bg-white border-slate-200'}`}>
+                                        <summary className="list-none cursor-pointer p-3 text-sm font-bold flex items-center hover:bg-slate-50 transition-colors rounded-xl outline-none">
+                                          <span className={`text-[10px] mr-3 transition-transform duration-200 group-open:rotate-90 ${isCurrent ? 'text-green-600' : 'text-blue-500'}`}>▶</span>
+                                          <span className={`w-7 text-center ${AstroEngine.PLANET_TEXT_COLORS[dasa.planets[0]] || 'text-slate-700'}`}>{md}</span>
+                                          <span className="text-slate-300 mx-1">▶</span>
+                                          <span className={`w-7 text-center ${AstroEngine.PLANET_TEXT_COLORS[dasa.planets[1]] || 'text-slate-700'}`}>{ad}</span>
+                                          <span className={`ml-auto text-xs ${isCurrent ? 'text-green-700 font-extrabold' : 'text-slate-500 font-normal'}`}>
+                                            {isCurrent ? `CURRENT (Ends: ${dasa.endDateStr})` : String(dasa.dateStr)}
+                                          </span>
+                                        </summary>
+                                        
+                                        <div className="px-2 pb-2 pt-1 border-t border-slate-100 bg-slate-50/50 rounded-b-xl text-xs">
+                                          {dasa.pd && dasa.pd.length > 0 ? (
+                                            dasa.pd.map((pd, j) => {
+                                              const pdName = String(AstroEngine.PLANET_SHORTS[pd.planet]);
+                                              return (
+                                                <div key={j} className="flex justify-between items-center py-1.5 px-6 text-slate-600 border-b border-slate-200/50 last:border-0 hover:bg-slate-100/50 rounded">
+                                                  <span className="flex gap-2">
+                                                    <span className="text-slate-400">{md} - {ad} -</span> 
+                                                    <span className={`font-bold ${AstroEngine.PLANET_TEXT_COLORS[pd.planet] || 'text-slate-700'}`}>{pdName}</span>
+                                                  </span>
+                                                  <span>{pd.dateStr}</span>
+                                                </div>
+                                              );
+                                            })
+                                          ) : (
+                                            <div className="text-slate-400 italic px-4 py-2 text-center">PD calculations not available for this period.</div>
+                                          )}
+                                        </div>
+                                      </details>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                  
+                              {/* TIME CONTROL BOX */}
+                              <div className="bg-[#fdfbf6] border border-amber-200 rounded-2xl shadow-sm p-4 shrink-0 transition-all">
+                                
+                                {/* HEADER WITH NEW DIGITAL CLOCK DISPLAY */}
+                                <div className="flex items-center justify-between mb-3 pb-3 border-b border-amber-200/50">
+                                  <div className="text-[11px] font-extrabold text-slate-700 uppercase flex items-center gap-2">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg> 
+                                    TIME CONTROL
+                                  </div>
+                                  
+                                  {/* LIVE WATCH BADGE */}
+                                  <div className="bg-white border border-amber-200 px-2 py-1 rounded text-[10px] font-bold text-amber-700 shadow-inner tabular-nums tracking-wide">
+                                    {time.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} • {time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                  </div>
+                                </div>
+                  
+                                <div className="flex flex-col gap-3">
+                                  {/* CUSTOM RADIO */}
+                                  <label className="flex items-center gap-3 text-sm font-bold text-slate-800 cursor-pointer">
+                                    <input 
+                                      type="radio" 
+                                      name="timeMode" 
+                                      checked={!isRealtime} 
+                                      onChange={() => setIsRealtime(false)}
+                                      className="w-4 h-4 cursor-pointer accent-slate-800" 
+                                    />
+                                    <span className={!isRealtime ? "text-slate-900" : "text-slate-600 font-medium"}>Custom</span>
+                                  </label>
+                                  
+                                  {/* REALTIME RADIO */}
+                                  <label className="flex items-center gap-3 text-sm font-bold text-slate-800 cursor-pointer">
+                                    <input 
+                                      type="radio" 
+                                      name="timeMode" 
+                                      checked={isRealtime} 
+                                      onChange={() => {
+                                        setIsRealtime(true);
+                                        setTime(new Date()); 
+                                      }}
+                                      className="w-4 h-4 cursor-pointer accent-green-600" 
+                                    />
+                                    <div className="flex items-center gap-2">
+                                      {isRealtime && <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse shadow-[0_0_5px_rgba(34,197,94,0.6)]"></span>}
+                                      <span className={isRealtime ? "text-slate-900" : "text-slate-600 font-medium"}>Realtime</span>
+                                    </div>
+                                  </label>
+                  
+                                  {/* EXPANDING TIME BUTTONS & EXACT CALENDAR PICKER */}
+                                  {!isRealtime && (
+                                    <div className="mt-2 pt-3 border-t border-slate-200/60 animate-in slide-in-from-top-2 fade-in duration-200">
                                       
-                                      <div className="px-2 pb-2 pt-1 border-t border-slate-100 bg-slate-50/50 rounded-b-xl text-xs">
-                                        {dasa.pd && dasa.pd.length > 0 ? (
-                                          dasa.pd.map((pd, j) => {
-                                            const pdName = String(AstroEngine.PLANET_SHORTS[pd.planet]);
-                                            return (
-                                              <div key={j} className="flex justify-between items-center py-1.5 px-6 text-slate-600 border-b border-slate-200/50 last:border-0 hover:bg-slate-100/50 rounded">
-                                                <span className="flex gap-2">
-                                                  <span className="text-slate-400">{md} - {ad} -</span> 
-                                                  <span className={`font-bold ${AstroEngine.PLANET_TEXT_COLORS[pd.planet] || 'text-slate-700'}`}>{pdName}</span>
-                                                </span>
-                                                <span>{pd.dateStr}</span>
-                                              </div>
-                                            );
-                                          })
-                                        ) : (
-                                          <div className="text-slate-400 italic px-4 py-2 text-center">PD calculations not available for this period.</div>
-                                        )}
+                                      {/* NEW: EXACT DATE/TIME INPUT */}
+                                      <div className="mb-2">
+                                        <input 
+                                          type="datetime-local" 
+                                          value={new Date(time.getTime() - time.getTimezoneOffset() * 60000).toISOString().slice(0, 16)}
+                                          onChange={(e) => {
+                                            if (e.target.value) setTime(new Date(e.target.value));
+                                          }}
+                                          className="w-full text-xs p-2 border border-amber-200 rounded-lg text-slate-700 bg-white shadow-inner focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400 font-medium cursor-pointer"
+                                        />
                                       </div>
-                                    </details>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                
-                            {/* TIME CONTROL BOX */}
-                            <div className="bg-[#fdfbf6] border border-amber-200 rounded-2xl shadow-sm p-4 shrink-0 transition-all">
-                              
-                              {/* HEADER WITH NEW DIGITAL CLOCK DISPLAY */}
-                              <div className="flex items-center justify-between mb-3 pb-3 border-b border-amber-200/50">
-                                <div className="text-[11px] font-extrabold text-slate-700 uppercase flex items-center gap-2">
-                                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg> 
-                                  TIME CONTROL
-                                </div>
-                                
-                                {/* LIVE WATCH BADGE */}
-                                <div className="bg-white border border-amber-200 px-2 py-1 rounded text-[10px] font-bold text-amber-700 shadow-inner tabular-nums tracking-wide">
-                                  {time.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} • {time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  
+                                      {/* QUICK JUMP BUTTONS */}
+                                      <div className="flex justify-between gap-1">
+                                        <button onClick={() => { const d = new Date(time); d.setDate(d.getDate() - 1); setTime(d); }} className="flex-1 py-1.5 bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 text-xs font-bold rounded-lg transition-colors">-1D</button>
+                                        <button onClick={() => { const d = new Date(time); d.setDate(d.getDate() + 1); setTime(d); }} className="flex-1 py-1.5 bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 text-xs font-bold rounded-lg transition-colors">+1D</button>
+                                        <button onClick={() => { const d = new Date(time); d.setMonth(d.getMonth() - 1); setTime(d); }} className="flex-1 py-1.5 bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 text-xs font-bold rounded-lg transition-colors">-1M</button>
+                                        <button onClick={() => { const d = new Date(time); d.setMonth(d.getMonth() + 1); setTime(d); }} className="flex-1 py-1.5 bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 text-xs font-bold rounded-lg transition-colors">+1M</button>
+                                        <button onClick={() => { const d = new Date(time); d.setFullYear(d.getFullYear() - 1); setTime(d); }} className="flex-1 py-1.5 bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 text-xs font-bold rounded-lg transition-colors">-1Y</button>
+                                        <button onClick={() => { const d = new Date(time); d.setFullYear(d.getFullYear() + 1); setTime(d); }} className="flex-1 py-1.5 bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 text-xs font-bold rounded-lg transition-colors">+1Y</button>
+                                      </div>
+                                    </div>
+                                  )}
                                 </div>
                               </div>
-                
-                              <div className="flex flex-col gap-3">
-                                {/* CUSTOM RADIO */}
-                                <label className="flex items-center gap-3 text-sm font-bold text-slate-800 cursor-pointer">
-                                  <input 
-                                    type="radio" 
-                                    name="timeMode" 
-                                    checked={!isRealtime} 
-                                    onChange={() => setIsRealtime(false)}
-                                    className="w-4 h-4 cursor-pointer accent-slate-800" 
-                                  />
-                                  <span className={!isRealtime ? "text-slate-900" : "text-slate-600 font-medium"}>Custom</span>
-                                </label>
-                                
-                                {/* REALTIME RADIO */}
-                                <label className="flex items-center gap-3 text-sm font-bold text-slate-800 cursor-pointer">
-                                  <input 
-                                    type="radio" 
-                                    name="timeMode" 
-                                    checked={isRealtime} 
-                                    onChange={() => {
-                                      setIsRealtime(true);
-                                      setTime(new Date()); 
-                                    }}
-                                    className="w-4 h-4 cursor-pointer accent-green-600" 
-                                  />
-                                  <div className="flex items-center gap-2">
-                                    {isRealtime && <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse shadow-[0_0_5px_rgba(34,197,94,0.6)]"></span>}
-                                    <span className={isRealtime ? "text-slate-900" : "text-slate-600 font-medium"}>Realtime</span>
-                                  </div>
-                                </label>
-                
-                                {/* EXPANDING TIME BUTTONS & EXACT CALENDAR PICKER */}
-                                {!isRealtime && (
-                                  <div className="mt-2 pt-3 border-t border-slate-200/60 animate-in slide-in-from-top-2 fade-in duration-200">
-                                    
-                                    {/* NEW: EXACT DATE/TIME INPUT */}
-                                    <div className="mb-2">
-                                      <input 
-                                        type="datetime-local" 
-                                        value={new Date(time.getTime() - time.getTimezoneOffset() * 60000).toISOString().slice(0, 16)}
-                                        onChange={(e) => {
-                                          if (e.target.value) setTime(new Date(e.target.value));
-                                        }}
-                                        className="w-full text-xs p-2 border border-amber-200 rounded-lg text-slate-700 bg-white shadow-inner focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400 font-medium cursor-pointer"
-                                      />
-                                    </div>
-                
-                                    {/* QUICK JUMP BUTTONS */}
-                                    <div className="flex justify-between gap-1">
-                                      <button onClick={() => { const d = new Date(time); d.setDate(d.getDate() - 1); setTime(d); }} className="flex-1 py-1.5 bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 text-xs font-bold rounded-lg transition-colors">-1D</button>
-                                      <button onClick={() => { const d = new Date(time); d.setDate(d.getDate() + 1); setTime(d); }} className="flex-1 py-1.5 bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 text-xs font-bold rounded-lg transition-colors">+1D</button>
-                                      <button onClick={() => { const d = new Date(time); d.setMonth(d.getMonth() - 1); setTime(d); }} className="flex-1 py-1.5 bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 text-xs font-bold rounded-lg transition-colors">-1M</button>
-                                      <button onClick={() => { const d = new Date(time); d.setMonth(d.getMonth() + 1); setTime(d); }} className="flex-1 py-1.5 bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 text-xs font-bold rounded-lg transition-colors">+1M</button>
-                                      <button onClick={() => { const d = new Date(time); d.setFullYear(d.getFullYear() - 1); setTime(d); }} className="flex-1 py-1.5 bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 text-xs font-bold rounded-lg transition-colors">-1Y</button>
-                                      <button onClick={() => { const d = new Date(time); d.setFullYear(d.getFullYear() + 1); setTime(d); }} className="flex-1 py-1.5 bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 text-xs font-bold rounded-lg transition-colors">+1Y</button>
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
+                  
                             </div>
-                
-                          </div>
-                        ) : null}
-                                
-                            {/* 4. DETECTED YOGAS */}
-                            {detectedYogas.length > 0 ? (
-                            <div className="col-span-1 md:col-span-2 lg:col-span-2 lg:col-start-5 lg:row-start-2 xl:col-span-1 xl:col-start-3 xl:row-start-2 h-full">
-                                <div className="bg-white border-2 border-indigo-200 rounded-2xl overflow-hidden shadow-sm w-full flex flex-col h-full min-h-0">
-                                    <div className="bg-indigo-100 text-indigo-800 px-4 py-3 text-xs font-bold uppercase flex items-center justify-between border-b border-indigo-200 shrink-0">
-                                        <span className="flex items-center gap-2"><Sparkles size={14}/> Classical Yogas</span>
-                                        <span className="bg-indigo-200 text-indigo-800 px-2 py-0.5 rounded-full text-[10px]">{detectedYogas.length} Found</span>
-                                    </div>
-                                    <div className="p-4 bg-white flex flex-col gap-3 flex-1 overflow-y-auto min-h-0 custom-scrollbar">
-                                        {classifiedYogas.map((group, gIdx) => {
-                                            // Map icon string to component
-                                            let IconComponent = Sparkles;
-                                            if (group.icon === 'Star') IconComponent = Star;
-                                            if (group.icon === 'BarChart2') IconComponent = BarChart2;
-                                            if (group.icon === 'ShieldAlert') IconComponent = ShieldAlert;
-                                            if (group.icon === 'Compass') IconComponent = Compass;
+                                  
+                              {/* 4. DETECTED YOGAS (RIGHT SIDE COLUMN) */}
+                              {detectedYogas.length > 0 ? (
+                              <div className="col-span-1 md:col-span-2 lg:col-span-3 lg:col-start-4 lg:row-start-3 xl:col-span-1 xl:col-start-4 xl:row-start-2 h-full">
+                                  <div className="bg-white border-2 border-indigo-200 rounded-2xl overflow-hidden shadow-sm w-full flex flex-col h-full min-h-0">
+                                      <div className="bg-indigo-100 text-indigo-800 px-4 py-3 text-xs font-bold uppercase flex items-center justify-between border-b border-indigo-200 shrink-0">
+                                          <span className="flex items-center gap-2"><Sparkles size={14}/> Classical Yogas</span>
+                                          <span className="bg-indigo-200 text-indigo-800 px-2 py-0.5 rounded-full text-[10px]">{detectedYogas.length} Found</span>
+                                      </div>
+                                      <div className="p-4 bg-white flex flex-col gap-3 flex-1 overflow-y-auto min-h-0 custom-scrollbar">
+                                          {classifiedYogas.map((group, gIdx) => {
+                                              // Map icon string to component
+                                              let IconComponent = Sparkles;
+                                              if (group.icon === 'Star') IconComponent = Star;
+                                              if (group.icon === 'BarChart2') IconComponent = BarChart2;
+                                              if (group.icon === 'ShieldAlert') IconComponent = ShieldAlert;
+                                              if (group.icon === 'Compass') IconComponent = Compass;
 
-                                            return (
-                                                <details key={gIdx} className={`border ${group.border} rounded-xl overflow-hidden shadow-sm group`} open={false}>
-                                                    <summary className={`list-none cursor-pointer p-3 text-xs font-bold flex items-center justify-between ${group.bg} ${group.text} hover:opacity-90 transition-opacity outline-none`}>
-                                                        <span className="flex items-center gap-2">
-                                                            <IconComponent size={14} />
-                                                            {group.title}
-                                                        </span>
-                                                        <span className="flex items-center gap-2">
-                                                            <span className="bg-white/60 px-2 py-0.5 rounded-full text-[10px]">{group.yogas.length}</span>
-                                                            <span className="text-[10px] transition-transform duration-200 group-open:rotate-90">▶</span>
-                                                        </span>
-                                                    </summary>
-                                                    <div className="p-3 bg-white space-y-2.5 border-t border-slate-100">
-                                                        {group.yogas.map((yoga, idx) => (
-                                                            <div 
-                                                                key={idx} 
-                                                                onClick={() => handleSymbolClick({ 
-                                                                    title: yoga.name, 
-                                                                    subtitle: `Yoga Found`, 
-                                                                    text: yoga.desc, 
-                                                                    promptData: { type: 'yoga', yogaType: yoga.type, involvedPlanets: yoga.involved } 
-                                                                })} 
-                                                                className={`p-2.5 rounded-lg border ${yoga.bg} ${yoga.border} cursor-pointer hover:shadow-md transition-shadow`}
-                                                            >
-                                                                <div className="flex justify-between items-center mb-1">
-                                                                    <h4 className={`font-bold font-serif text-xs ${yoga.color}`}>{yoga.name}</h4>
-                                                                    <span className={`text-[8px] uppercase font-bold tracking-widest px-1.5 py-0.5 rounded bg-white border ${yoga.border} ${yoga.color}`}>{yoga.type}</span>
-                                                                </div>
-                                                                {(() => {
-                                                                    const descParts = yoga.desc.split('\n\n⚖️ **Raman Strength Calibration**:');
-                                                                    const mainDesc = descParts[0];
-                                                                    const ramanCal = descParts[1];
-                                                                    return (
-                                                                        <>
-                                                                            <p className="text-[11px] text-slate-600 leading-normal">{mainDesc}</p>
-                                                                            {ramanCal && (
-                                                                                <details 
-                                                                                    className="mt-2 border border-amber-200 rounded-lg bg-amber-50/30 overflow-hidden"
-                                                                                    onClick={e => e.stopPropagation()}
-                                                                                >
-                                                                                    <summary className="cursor-pointer p-1.5 px-2 bg-amber-100/40 hover:bg-amber-100/70 font-bold text-amber-900 flex items-center justify-between outline-none select-none text-[10.5px]">
-                                                                                        <span className="flex items-center gap-1.5">⚖️ Raman Strength Calibration</span>
-                                                                                        <span className="text-[8.5px] text-amber-700/80 font-normal">Click to expand</span>
-                                                                                    </summary>
-                                                                                    <div className="p-2.5 bg-white border-t border-amber-100">
-                                                                                        {renderRamanLines(ramanCal)}
-                                                                                    </div>
-                                                                                </details>
-                                                                            )}
-                                                                        </>
-                                                                    );
-                                                                })()}
-                                                                <div className="mt-1.5 text-[8px] text-indigo-400 font-bold flex items-center gap-1"><Cpu size={10}/> AI analysis available on click</div>
-                                                            </div>
-                                                        ))}
-                                                    </div>
-                                                </details>
-                                            );
-                                        })}
-                                    </div>
-                                </div>
-                            </div>
-                            ) : null}
-                
-                            {/* 5. AI PANEL & EXTRA TOOLS */}
-                            <div className={isExpert ? "col-span-1 md:col-span-1 lg:col-span-3 lg:col-start-4 lg:row-start-3 xl:col-span-1 xl:col-start-4 xl:row-start-2 h-full" : "col-span-1 md:col-span-2 lg:col-span-2 xl:col-span-1 h-full"}>
+                                              return (
+                                                  <details key={gIdx} className={`border ${group.border} rounded-xl overflow-hidden shadow-sm group`} open={false}>
+                                                      <summary className={`list-none cursor-pointer p-3 text-xs font-bold flex items-center justify-between ${group.bg} ${group.text} hover:opacity-90 transition-opacity outline-none`}>
+                                                          <span className="flex items-center gap-2">
+                                                              <IconComponent size={14} />
+                                                              {group.title}
+                                                          </span>
+                                                          <span className="flex items-center gap-2">
+                                                              <span className="bg-white/60 px-2 py-0.5 rounded-full text-[10px]">{group.yogas.length}</span>
+                                                              <span className="text-[10px] transition-transform duration-200 group-open:rotate-90">▶</span>
+                                                          </span>
+                                                      </summary>
+                                                      <div className="p-3 bg-white space-y-2.5 border-t border-slate-100">
+                                                          {group.yogas.map((yoga, idx) => (
+                                                              <div 
+                                                                  key={idx} 
+                                                                  onClick={() => handleSymbolClick({ 
+                                                                      title: yoga.name, 
+                                                                      subtitle: `Yoga Found`, 
+                                                                      text: yoga.desc, 
+                                                                      promptData: { type: 'yoga', yogaType: yoga.type, involvedPlanets: yoga.involved } 
+                                                                  })} 
+                                                                  className={`p-2.5 rounded-lg border ${yoga.bg} ${yoga.border} cursor-pointer hover:shadow-md transition-shadow`}
+                                                              >
+                                                                  <div className="flex justify-between items-center mb-1">
+                                                                      <h4 className={`font-bold font-serif text-xs ${yoga.color}`}>{yoga.name}</h4>
+                                                                      <span className={`text-[8px] uppercase font-bold tracking-widest px-1.5 py-0.5 rounded bg-white border ${yoga.border} ${yoga.color}`}>{yoga.type}</span>
+                                                                  </div>
+                                                                  {(() => {
+                                                                      const descParts = yoga.desc.split('\n\n⚖️ **Raman Strength Calibration**:');
+                                                                      const mainDesc = descParts[0];
+                                                                      const ramanCal = descParts[1];
+                                                                      return (
+                                                                          <>
+                                                                              <p className="text-[11px] text-slate-600 leading-normal">{mainDesc}</p>
+                                                                              {ramanCal && (
+                                                                                  <details 
+                                                                                      className="mt-2 border border-amber-200 rounded-lg bg-amber-50/30 overflow-hidden"
+                                                                                      onClick={e => e.stopPropagation()}
+                                                                                  >
+                                                                                      <summary className="cursor-pointer p-1.5 px-2 bg-amber-100/40 hover:bg-amber-100/70 font-bold text-amber-900 flex items-center justify-between outline-none select-none text-[10.5px]">
+                                                                                          <span className="flex items-center gap-1.5">⚖️ Raman Strength Calibration</span>
+                                                                                          <span className="text-[8.5px] text-amber-700/80 font-normal">Click to expand</span>
+                                                                                      </summary>
+                                                                                      <div className="p-2.5 bg-white border-t border-amber-100">
+                                                                                          {renderRamanLines(ramanCal)}
+                                                                                      </div>
+                                                                                  </details>
+                                                                              )}
+                                                                          </>
+                                                                      );
+                                                                  })()}
+                                                                  <div className="mt-1.5 text-[8px] text-indigo-400 font-bold flex items-center gap-1"><Cpu size={10}/> AI analysis available on click</div>
+                                                              </div>
+                                                          ))}
+                                                      </div>
+                                                  </details>
+                                              );
+                                          })}
+                                      </div>
+                                  </div>
+                              </div>
+                              ) : null}
+                  
+                              {/* 5. AI PANEL & EXTRA TOOLS */}
+                              <div className="col-span-1 md:col-span-2 lg:col-span-2 lg:col-start-5 lg:row-start-2 xl:col-span-1 xl:col-start-3 xl:row-start-2 h-full">
                                 <div className="bg-white border-2 border-amber-300 rounded-2xl shadow-sm p-5 w-full flex flex-col h-full min-h-0">
                                     <div className="text-sm font-bold mb-4 text-amber-800 font-serif uppercase flex items-center gap-2 shrink-0"><MessageCircle size={16} /> Ask Parashari AI</div>
                                     <div className="flex gap-2 items-start mb-4 shrink-0">
@@ -2947,8 +4630,42 @@ RULES FOR THIS READING:
                                             <Search size={20} />
                                         </button>
                                     </div>
+                                    {userData?.formData && (
+                                        <div className="mb-3 shrink-0">
+                                            <AiReadingToolbar
+                                                text=""
+                                                title="Ask Parashari AI History"
+                                                profile={userData.formData}
+                                                type="insight"
+                                                compact={true}
+                                            />
+                                        </div>
+                                    )}
                                     {qaLoading ? <div className="p-4 text-center text-amber-600 text-xs font-bold uppercase flex flex-col items-center gap-2 shrink-0"><Loader2 size={24} className="animate-spin"/> Consulting stars...</div> : null}
-                                    {qaResult?.type === 'success' ? <div className="bg-amber-50 border-l-4 border-amber-500 p-4 mb-4 rounded shadow-inner overflow-y-auto"><p className="text-sm text-slate-800 font-serif italic whitespace-pre-wrap">{String(qaResult.text)}</p></div> : null}
+                                    {qaResult?.type === 'success' ? (
+                                        <div className="bg-amber-50 border-l-4 border-amber-500 p-4 mb-4 rounded shadow-inner overflow-y-auto space-y-2">
+                                            <div className="flex items-center justify-between">
+                                                <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700">AI Response</span>
+                                                <button
+                                                    onClick={() => setQaResult(null)}
+                                                    className="p-1 text-slate-400 hover:text-red-500 rounded transition-colors"
+                                                    title="Close AI response"
+                                                    aria-label="Close AI response"
+                                                >
+                                                    <X size={16} />
+                                                </button>
+                                            </div>
+                                            <p className="text-sm text-slate-800 font-serif italic whitespace-pre-wrap">{String(qaResult.text)}</p>
+                                            <AiReadingToolbar
+                                                text={String(qaResult.text)}
+                                                title={`Ask AI: ${qaResult.topic || 'Jyotish Query'}`}
+                                                profile={userData?.formData}
+                                                type="insight"
+                                                dasaContext={currentDasa?.mahadasha ? `${currentDasa.mahadasha} MD, ${currentDasa.antardasha} AD` : ''}
+                                                compact={true}
+                                            />
+                                        </div>
+                                    ) : null}
                                     
                                     {/* SUGGESTED FAQS DRAWER */}
                                     <div className="border border-amber-100 rounded-xl p-3 bg-amber-50/20 mb-4 overflow-y-auto max-h-[220px] shrink-0">
@@ -3008,18 +4725,64 @@ RULES FOR THIS READING:
                                         <button onClick={handleGenerateMantra} disabled={mantraLoading} className="w-full bg-purple-50 text-purple-800 border border-purple-200 py-3 rounded-xl hover:bg-purple-100 font-bold shadow-sm flex items-center justify-center gap-2 text-xs transition-colors">
                                         {mantraLoading ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />} Daily Prediction & Upaya
                                         </button>
-                                        {mantraResult?.type === 'success' && <div className="bg-purple-50 border-l-4 border-purple-500 p-4 rounded shadow-inner"><p className="text-sm text-slate-800 font-serif italic whitespace-pre-wrap">{String(mantraResult.text)}</p></div>}
+                                        {mantraResult?.type === 'success' && (
+                                            <div className="bg-purple-50 border-l-4 border-purple-500 p-4 rounded shadow-inner space-y-2">
+                                                <div className="flex items-center justify-between">
+                                                    <span className="text-[10px] font-bold uppercase tracking-wider text-purple-700">Daily Prediction</span>
+                                                    <button
+                                                        onClick={() => setMantraResult(null)}
+                                                        className="p-1 text-slate-400 hover:text-red-500 rounded transition-colors"
+                                                        title="Close daily prediction"
+                                                        aria-label="Close daily prediction"
+                                                    >
+                                                        <X size={16} />
+                                                    </button>
+                                                </div>
+                                                <p className="text-sm text-slate-800 font-serif italic whitespace-pre-wrap">{String(mantraResult.text)}</p>
+                                                <AiReadingToolbar
+                                                    text={String(mantraResult.text)}
+                                                    title="Daily Prediction & Vedic Upaya"
+                                                    profile={userData?.formData}
+                                                    type="insight"
+                                                    dasaContext={currentDasa?.mahadasha ? `${currentDasa.mahadasha} MD` : ''}
+                                                    compact={true}
+                                                />
+                                            </div>
+                                        )}
                                         
                                         <div className="flex gap-2">
                                         <input type="text" placeholder="Describe a dream to decode..." className="flex-1 p-3 border border-slate-300 rounded-xl text-xs outline-none shadow-inner" value={dreamInput} onChange={e => setDreamInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleDreamDecode()} />
                                         <button onClick={handleDreamDecode} disabled={dreamLoading} className="bg-purple-600 text-white p-3 rounded-xl shadow-sm hover:bg-purple-700 transition-colors shrink-0">{dreamLoading ? <Loader2 size={16} className="animate-spin"/> : <Moon size={16}/>}</button>
                                         </div>
-                                        {dreamResult?.type === 'success' && <div className="bg-indigo-50 border-l-4 border-indigo-500 p-4 rounded shadow-inner"><p className="text-sm text-slate-800 font-serif italic whitespace-pre-wrap">{String(dreamResult.text)}</p></div>}
+                                        {dreamResult?.type === 'success' && (
+                                            <div className="bg-indigo-50 border-l-4 border-indigo-500 p-4 rounded shadow-inner space-y-2">
+                                                <p className="text-sm text-slate-800 font-serif italic whitespace-pre-wrap">{String(dreamResult.text)}</p>
+                                                <AiReadingToolbar
+                                                    text={String(dreamResult.text)}
+                                                    title="Vedic Dream Decode"
+                                                    profile={userData?.formData}
+                                                    type="insight"
+                                                    compact={true}
+                                                />
+                                            </div>
+                                        )}
                 
                                         <button onClick={handleLuckyElements} disabled={luckyLoading} className="w-full bg-slate-100 hover:bg-slate-200 text-slate-700 p-3 rounded-xl shadow-sm text-xs font-bold flex items-center justify-center gap-2 transition-colors">
                                         {luckyLoading ? <Loader2 size={16} className="animate-spin"/> : <Star size={16} className="text-amber-500"/>} Find Lucky Elements
                                         </button>
-                                        {luckyResult?.type === 'success' && <div className="bg-emerald-50 border-l-4 border-emerald-500 p-4 mt-3 rounded shadow-inner"><p className="text-sm text-slate-800 font-serif italic whitespace-pre-wrap">{String(luckyResult.text)}</p></div>}
+                                        {luckyResult?.type === 'success' && (
+                                            <div className="bg-emerald-50 border-l-4 border-emerald-500 p-4 mt-3 rounded shadow-inner space-y-2">
+                                                <p className="text-sm text-slate-800 font-serif italic whitespace-pre-wrap">{String(luckyResult.text)}</p>
+                                                <AiReadingToolbar
+                                                    text={String(luckyResult.text)}
+                                                    title="Lucky Elements & Gemstone"
+                                                    profile={userData?.formData}
+                                                    type="insight"
+                                                    dasaContext={currentDasa?.mahadasha ? `${currentDasa.mahadasha} MD` : ''}
+                                                    compact={true}
+                                                />
+                                            </div>
+                                        )}
                                     </div>
                                 </div>
                             </div>
@@ -3029,6 +4792,179 @@ RULES FOR THIS READING:
                       </div>
                     </div>
         </>
+      )}
+      {/* FLOATING LAGNA ROTATION CONTEXT MENU */}
+      {chartContextMenu.visible && (
+        <div 
+          className="fixed z-50 bg-white border border-amber-300 rounded-xl shadow-2xl p-1.5 w-64 text-xs font-sans text-slate-800 animate-in fade-in zoom-in-95 duration-100"
+          style={{ 
+            top: Math.min(chartContextMenu.y, window.innerHeight - 200), 
+            left: Math.min(chartContextMenu.x, window.innerWidth - 270) 
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="px-3 py-2 border-b border-amber-100 bg-amber-50/80 rounded-t-lg font-bold text-amber-900 flex items-center justify-between">
+            <span className="truncate">{chartContextMenu.planet ? `🪐 ${chartContextMenu.planet.planet}` : `🏠 House ${chartContextMenu.house}`}</span>
+            <span className="text-[10px] bg-amber-200/80 text-amber-900 px-1.5 py-0.5 rounded font-mono shrink-0 ml-1">{safeStr(AstroEngine.SIDEREAL_RASIS[chartContextMenu.rasiIndex])}</span>
+          </div>
+
+          <div className="py-1 space-y-0.5">
+            {chartContextMenu.planet && (
+              <button
+                onClick={() => {
+                  setRotatedLagnaIndex(chartContextMenu.rasiIndex);
+                  setChartContextMenu(prev => ({ ...prev, visible: false }));
+                }}
+                className="w-full text-left px-3 py-2 hover:bg-amber-100/70 rounded-lg font-semibold flex items-center gap-2 text-slate-700 hover:text-amber-950 transition-colors"
+              >
+                <span className="text-amber-600 text-sm">🪐</span>
+                <div>
+                  <span className="block font-bold">Set {chartContextMenu.planet.planet} as Lagna</span>
+                  <span className="text-[10px] text-amber-700 font-medium block">({getVedicLagnaName(chartContextMenu.planet.planet)} • {safeStr(AstroEngine.SIDEREAL_RASIS[chartContextMenu.rasiIndex])})</span>
+                </div>
+              </button>
+            )}
+
+            <button
+              onClick={() => {
+                setRotatedLagnaIndex(chartContextMenu.rasiIndex);
+                setChartContextMenu(prev => ({ ...prev, visible: false }));
+              }}
+              className="w-full text-left px-3 py-2 hover:bg-amber-100/70 rounded-lg font-semibold flex items-center gap-2 text-slate-700 hover:text-amber-950 transition-colors"
+            >
+              <span className="text-amber-600 text-sm">🏠</span>
+              <div>
+                <span className="block font-bold">Set House {chartContextMenu.house} as Lagna</span>
+                <span className="text-[10px] text-amber-700 font-medium block">({safeStr(AstroEngine.SIDEREAL_RASIS[chartContextMenu.rasiIndex])})</span>
+              </div>
+            </button>
+
+            {rotatedLagnaIndex !== null && (
+              <button
+                onClick={() => {
+                  setRotatedLagnaIndex(null);
+                  setChartContextMenu(prev => ({ ...prev, visible: false }));
+                }}
+                className="w-full text-left px-3 py-2 hover:bg-rose-50 rounded-lg font-semibold flex items-center gap-2 text-rose-700 hover:text-rose-900 transition-colors border-t border-slate-100 mt-1"
+              >
+                <span className="text-sm">↺</span>
+                <span>Reset to Natal Lagna ({safeStr(AstroEngine.SIDEREAL_RASIS[lagnaIndex])})</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {activeModule === 'astrovastu' && (
+        <AstroVastuHelpModal
+          isOpen={showAstroVastuHelp}
+          onClose={() => setShowAstroVastuHelp(false)}
+        />
+      )}
+
+      <div className="fixed inset-x-0 bottom-0 z-[90] flex h-10 items-center justify-between border-t border-slate-300 bg-slate-50/95 px-3 text-xs text-slate-600 shadow-[0_-2px_8px_rgba(15,23,42,0.08)] backdrop-blur">
+        <span className="hidden sm:block truncate">
+          {navigationItems.find(item => item.id === activeModule)?.label || 'Vedic Astrology'}
+        </span>
+        <button
+          type="button"
+          onClick={openAppSearch}
+          title="Search modules and functions (Ctrl+K)"
+          className="ml-auto flex items-center gap-2 rounded-md border border-slate-300 bg-white px-2.5 py-1 font-semibold text-slate-700 shadow-sm transition-colors hover:border-amber-400 hover:bg-amber-50 hover:text-amber-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+        >
+          <Search size={14} />
+          <span>Search modules &amp; functions</span>
+          <kbd className="hidden rounded border border-slate-200 bg-slate-100 px-1 text-[10px] font-medium text-slate-500 sm:inline">Ctrl K</kbd>
+        </button>
+      </div>
+
+      {isSearchOpen && (
+        <div
+          className="fixed inset-0 z-[120] flex items-start justify-center bg-slate-950/50 px-4 pt-[12vh] backdrop-blur-sm"
+          onMouseDown={event => {
+            if (event.target === event.currentTarget) setIsSearchOpen(false);
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="app-search-title"
+            className="w-full max-w-xl overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl"
+          >
+            <div className="flex items-center gap-3 border-b border-slate-200 px-4">
+              <Search size={18} className="shrink-0 text-amber-600" />
+              <input
+                autoFocus
+                type="search"
+                value={searchQuery}
+                onChange={event => {
+                  setSearchQuery(event.target.value);
+                  setSearchActiveIndex(0);
+                }}
+                onKeyDown={event => {
+                  if (event.key === 'Escape') {
+                    setIsSearchOpen(false);
+                  } else if (event.key === 'ArrowDown' && searchResults.length > 0) {
+                    event.preventDefault();
+                    setSearchActiveIndex(index => (index + 1) % searchResults.length);
+                  } else if (event.key === 'ArrowUp' && searchResults.length > 0) {
+                    event.preventDefault();
+                    setSearchActiveIndex(index => (index - 1 + searchResults.length) % searchResults.length);
+                  } else if (event.key === 'Enter' && searchResults[searchActiveIndex]) {
+                    handleSearchResultSelect(searchResults[searchActiveIndex]);
+                  }
+                }}
+                placeholder="Search modules, charts, and functions..."
+                aria-label="Search modules, charts, and functions"
+                aria-controls="app-search-results"
+                aria-activedescendant={searchResults[searchActiveIndex] ? `app-search-result-${searchActiveIndex}` : undefined}
+                className="h-14 min-w-0 flex-1 bg-transparent text-sm text-slate-900 outline-none placeholder:text-slate-400"
+              />
+              <button
+                type="button"
+                onClick={() => setIsSearchOpen(false)}
+                aria-label="Close search"
+                className="rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <h2 id="app-search-title" className="sr-only">Search modules and functions</h2>
+            <div id="app-search-results" role="listbox" aria-label="Search results" className="max-h-[55vh] overflow-y-auto p-2">
+              {searchResults.length > 0 ? searchResults.map((result, index) => {
+                const Icon = result.icon;
+                return (
+                  <button
+                    key={`${result.category}-${result.id}`}
+                    id={`app-search-result-${index}`}
+                    type="button"
+                    role="option"
+                    aria-selected={searchActiveIndex === index}
+                    onMouseEnter={() => setSearchActiveIndex(index)}
+                    onClick={() => handleSearchResultSelect(result)}
+                    className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors ${
+                      searchActiveIndex === index ? 'bg-amber-50 text-amber-950' : 'text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-amber-700 shadow-sm ring-1 ring-slate-200">
+                      <Icon size={16} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold">{result.label}</span>
+                      <span className="block truncate text-xs text-slate-500">{result.description}</span>
+                    </span>
+                    <span className="shrink-0 text-[10px] font-bold uppercase tracking-wide text-slate-400">{result.category}</span>
+                  </button>
+                );
+              }) : (
+                <p className="px-3 py-8 text-center text-sm text-slate-500">No matching modules or functions found.</p>
+              )}
+            </div>
+            <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50 px-4 py-2 text-[10px] text-slate-500">
+              <span>Use ↑ ↓ to navigate and Enter to open</span>
+              <span>Esc to close</span>
+            </div>
+          </section>
+        </div>
       )}
     </div>
     </div>

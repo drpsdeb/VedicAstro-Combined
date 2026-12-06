@@ -6,7 +6,6 @@ import React, { useState, useMemo } from 'react';
 import { Compass, Sparkles, BookOpen, Flame, ShieldAlert, Shield, ShieldCheck, Heart, Activity, AlertCircle, AlertTriangle, UserMinus, RefreshCw, Sun, Moon, EyeOff, X, ArrowLeft } from 'lucide-react';
 import { AstroEngine, getPositionsForProfile } from '../utils/ephemerisEngine';
 import { generateKalpurushChart, generateLalKitabInsights } from '../utils/lalKitabEngine';
-import SearchableDropdown from './SearchableDropdown';
 import PreciseCalculationToggle from './PreciseCalculationToggle';
 
 const RASHIS_META = [
@@ -50,7 +49,22 @@ const northHouses = [
   { h: 12, x: 75, y: 12.5, points: "50,0 75,25 100,0" }
 ];
 
-export default function LalKitabView({ savedProfiles, onSelectProfile, currentProfileName, onBack }) {
+export default function LalKitabView({ 
+  profile, 
+  onBack, 
+  savedProfiles, 
+  currentProfileName, 
+  onSelectProfile 
+}) {
+  const activeProfile = profile || (() => {
+    try {
+      const saved = localStorage.getItem('astroFormData');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  })();
+
   const [preciseToggle, setPreciseToggle] = useState(() => localStorage.getItem('use_precise_api') === 'true');
   const [calcTrigger, setCalcTrigger] = useState(0);
   React.useEffect(() => {
@@ -69,46 +83,17 @@ export default function LalKitabView({ savedProfiles, onSelectProfile, currentPr
     };
   }, []);
 
-  const sortedProfiles = useMemo(() => {
-    if (!savedProfiles) return [];
-    return [...savedProfiles]
-      .filter(p => p && p.name)
-      .sort((a, b) => {
-        const nameA = String(a.name).trim().toLowerCase();
-        const nameB = String(b.name).trim().toLowerCase();
-        return nameA.localeCompare(nameB);
-      });
-  }, [savedProfiles]);
-
-  const [selectedProfile, setSelectedProfile] = useState(currentProfileName || sortedProfiles[0]?.name || '');
-  const [searchQuery, setSearchQuery] = useState('');
   const [selectedHouse, setSelectedHouse] = useState(1);
 
-  const [expandedFolders, setExpandedFolders] = useState({
-    Family: true,
-    Friend: true,
-    Patient: true,
-    Facebook: true,
-    Client: true,
-    Other: true
-  });
-
-  const toggleFolder = (key) => {
-    setExpandedFolders(prev => ({ ...prev, [key]: !prev[key] }));
-  };
-
-  const profile = useMemo(() => {
-    return savedProfiles.find(p => p.name === selectedProfile) || savedProfiles[0];
-  }, [selectedProfile, savedProfiles]);
-
   const coreAstro = useMemo(() => {
-    return getPositionsForProfile(profile);
-  }, [profile, preciseToggle, calcTrigger]);
+    if (!activeProfile) return null;
+    return getPositionsForProfile(activeProfile);
+  }, [activeProfile, preciseToggle, calcTrigger]);
 
   const lagnaIndex = coreAstro ? coreAstro.lagnaIndex : 0;
 
   const d1Placements = useMemo(() => {
-    if (!coreAstro) return {};
+    if (!coreAstro || !Array.isArray(coreAstro.planets)) return {};
     const map = {};
     coreAstro.planets.forEach(p => {
       let houseNum = (p.rasiIndex - lagnaIndex + 12) % 12 + 1;
@@ -127,84 +112,6 @@ export default function LalKitabView({ savedProfiles, onSelectProfile, currentPr
     return generateLalKitabInsights(lalKitabChart);
   }, [lalKitabChart]);
 
-  const filteredProfiles = useMemo(() => {
-    const q = searchQuery.toLowerCase().trim();
-    if (!q) return sortedProfiles;
-    return sortedProfiles.filter(p => p.name.toLowerCase().includes(q));
-  }, [sortedProfiles, searchQuery]);
-
-  const groupedCategories = useMemo(() => {
-    const matchedSet = new Set(filteredProfiles.map(o => o.id));
-    const categoriesList = ["Family", "Friend", "Patient", "Facebook", "Client", "Other"];
-    
-    const catMap = {};
-    categoriesList.forEach(c => { catMap[c] = []; });
-    
-    sortedProfiles.forEach(opt => {
-      const cat = opt.category || "Family";
-      if (!catMap[cat]) {
-        catMap[cat] = [];
-      }
-      catMap[cat].push(opt);
-    });
-
-    const result = [];
-
-    categoriesList.forEach(catName => {
-      const items = catMap[catName];
-      if (!items || items.length === 0) return;
-
-      const headsInCat = items.filter(opt => !opt.familyHeadId || opt.familyHeadId === opt.id);
-      const membersInCat = items.filter(opt => opt.familyHeadId && opt.familyHeadId !== opt.id);
-      
-      const referencedHeadIds = new Set(membersInCat.map(m => m.familyHeadId));
-      const allHeadsMap = new Map();
-      headsInCat.forEach(h => allHeadsMap.set(h.id, h));
-      
-      referencedHeadIds.forEach(headId => {
-        if (!allHeadsMap.has(headId)) {
-          const globalHead = sortedProfiles.find(o => o.id === headId);
-          if (globalHead) {
-            allHeadsMap.set(headId, globalHead);
-          }
-        }
-      });
-      
-      const groups = [];
-      const groupedItemIds = new Set();
-      
-      allHeadsMap.forEach((head, headId) => {
-        const groupMembers = membersInCat.filter(m => m.familyHeadId === headId);
-        if (groupMembers.length > 0) {
-          const headMatches = items.some(opt => opt.id === headId) && matchedSet.has(headId);
-          const matchedMembers = groupMembers.filter(m => matchedSet.has(m.id));
-          
-          if (headMatches || matchedMembers.length > 0) {
-            groups.push({
-              head,
-              showHead: headMatches,
-              members: matchedMembers
-            });
-            if (headMatches) groupedItemIds.add(headId);
-            matchedMembers.forEach(m => groupedItemIds.add(m.id));
-          }
-        }
-      });
-      
-      const standaloneItems = items.filter(opt => matchedSet.has(opt.id) && !groupedItemIds.has(opt.id));
-
-      if (groups.length > 0 || standaloneItems.length > 0) {
-        result.push({
-          categoryName: catName,
-          groups,
-          standaloneItems
-        });
-      }
-    });
-
-    return result;
-  }, [sortedProfiles, filteredProfiles]);
-
   const selectedHouseMeta = RASHIS_META[selectedHouse - 1];
 
   const occupantsInHouse = useMemo(() => {
@@ -216,170 +123,16 @@ export default function LalKitabView({ savedProfiles, onSelectProfile, currentPr
 
   return (
     <div className="min-h-screen bg-[#ececd6] text-slate-800 font-sans antialiased flex flex-col w-full">
-      {/* Header bar */}
-      <div className="h-12 bg-white/80 border-b border-slate-200 shadow-sm flex items-center justify-between px-4 shrink-0">
-        <div className="flex items-center gap-3">
-          <button onClick={onBack} className="p-1.5 hover:bg-slate-100 rounded text-slate-650 transition-colors" title="Back to Dashboard">
-            <ArrowLeft size={16} />
-          </button>
-          <div className="flex items-center gap-2">
-            <BookOpen className="text-red-700 w-4 h-4" />
-            <div className="font-serif text-sm font-bold text-amber-900 hidden sm:block">Lal Kitab Remedial Studio</div>
-          </div>
-        </div>
-        <div>
-          <PreciseCalculationToggle />
-        </div>
-        <div className="text-right text-[10px] sm:text-xs truncate max-w-[260px] text-emerald-950 font-bold font-serif">
-          {profile ? `${profile.name} | ${profile.dob} | ${profile.time || '12:00'}` : 'No Active Profile'}
+      {/* Title block */}
+      <div className="flex items-center gap-3 p-4 bg-white/40 border-b border-slate-200 shrink-0 pl-6">
+        <div className="flex items-center gap-2">
+          <BookOpen className="text-red-700 w-4 h-4" />
+          <h2 className="font-serif text-sm font-bold text-amber-900">Lal Kitab Remedial Studio</h2>
         </div>
       </div>
 
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-4 p-4">
-        {/* Profile Sidebar */}
-        <aside className="w-full lg:w-[250px] shrink-0 bg-white/85 border border-slate-200 rounded-lg shadow-sm p-3 flex flex-col gap-2 max-h-[220px] lg:max-h-[calc(100vh-80px)]">
-          <div className="relative flex items-center">
-            <input
-              type="text"
-              placeholder="🔍 Search profiles..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full px-2 py-1 text-xs bg-white border border-slate-300 rounded focus:border-emerald-500 outline-none text-slate-800"
-            />
-            {searchQuery && (
-              <button 
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute right-2 text-slate-400 hover:text-slate-650"
-              >
-                <X size={12} />
-              </button>
-            )}
-          </div>
-          <SearchableDropdown
-            options={sortedProfiles}
-            value={sortedProfiles.find(p => p.name === selectedProfile)?.id}
-            onChange={id => {
-              const found = sortedProfiles.find(p => p.id === id);
-              if (found) {
-                setSelectedProfile(found.name);
-                if (onSelectProfile) onSelectProfile(found);
-              }
-            }}
-            placeholder="Select Profile"
-            buttonClassName="w-full bg-emerald-50 border border-emerald-200 text-emerald-950 text-xs font-bold font-serif"
-            groupByCategory={true}
-          />
-          <div className="text-[10px] text-slate-500 px-1 border-b pb-1">Profile Library</div>
-          
-          <div className="flex-1 min-h-0 overflow-y-auto space-y-2">
-            {filteredProfiles.length > 0 ? (
-              groupedCategories.map((catGroup) => {
-                const isCatExpanded = expandedFolders[catGroup.categoryName] !== false;
-                return (
-                  <div key={catGroup.categoryName} className="space-y-1">
-                    <button
-                      type="button"
-                      onClick={() => toggleFolder(catGroup.categoryName)}
-                      className="w-full px-2 py-1 text-[10px] uppercase font-extrabold tracking-wider bg-emerald-50/50 hover:bg-emerald-100 rounded flex items-center justify-between text-left font-serif text-emerald-950 transition-colors"
-                    >
-                      <span className="flex items-center gap-1">
-                        <span>{isCatExpanded ? '📂' : '📁'}</span>
-                        {catGroup.categoryName}
-                      </span>
-                      <span className="text-[8px] opacity-60">{isCatExpanded ? '▼' : '▶'}</span>
-                    </button>
-                    
-                    {isCatExpanded && (
-                      <div className="pl-1.5 space-y-1.5 border-l border-emerald-800/10 ml-1">
-                        {catGroup.groups.map((fam) => {
-                          const famKey = `family_${fam.head.id}`;
-                          const isFamExpanded = expandedFolders[famKey] !== false;
-                          return (
-                            <div key={fam.head.id} className="space-y-0.5">
-                              <button
-                                type="button"
-                                onClick={() => toggleFolder(famKey)}
-                                className="w-full px-1.5 py-0.5 text-[9px] font-bold text-amber-800 hover:text-amber-900 bg-amber-50/50 hover:bg-amber-50 rounded flex items-center justify-between text-left transition-colors"
-                              >
-                                <span className="flex items-center gap-1">
-                                  <span>👨‍👩‍👧‍👦</span>
-                                  {fam.head.name}'s Group
-                                </span>
-                                <span className="text-[7px] opacity-60">{isFamExpanded ? '▼' : '▶'}</span>
-                              </button>
-                              
-                              {isFamExpanded && (
-                                <div className="pl-2 border-l border-amber-800/10 ml-1 space-y-0.5">
-                                  {fam.showHead && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setSelectedProfile(fam.head.name);
-                                        if (onSelectProfile) onSelectProfile(fam.head);
-                                      }}
-                                      className={`w-full text-left px-2 py-1 text-xs font-serif truncate block ${
-                                        fam.head.name === selectedProfile ? 'bg-slate-600 text-white font-bold' : 'text-emerald-950 hover:bg-emerald-50'
-                                      }`}
-                                    >
-                                      {fam.head.name} (Self)
-                                    </button>
-                                  )}
-                                  {fam.members.map((m) => {
-                                    const isActive = m.name === selectedProfile;
-                                    return (
-                                      <button
-                                        type="button"
-                                        key={m.id}
-                                        onClick={() => {
-                                          setSelectedProfile(m.name);
-                                          if (onSelectProfile) onSelectProfile(m);
-                                        }}
-                                        className={`w-full text-left px-2 py-1 text-xs font-serif truncate block ${
-                                          isActive ? 'bg-slate-600 text-white font-bold' : 'text-slate-650 hover:bg-emerald-50'
-                                        }`}
-                                      >
-                                        ├─ {m.name} {m.relationship ? `(${m.relationship})` : ''}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-
-                        {catGroup.standaloneItems.map((p) => {
-                          const isActive = p.name === selectedProfile;
-                          return (
-                            <button
-                              key={p.id}
-                              type="button"
-                              onClick={() => {
-                                setSelectedProfile(p.name);
-                                if (onSelectProfile) onSelectProfile(p);
-                              }}
-                              className={`w-full text-left px-2 py-1 text-xs font-serif truncate block ${
-                                isActive ? 'bg-slate-600 text-white font-bold' : 'text-emerald-950 hover:bg-emerald-50'
-                              }`}
-                            >
-                              {p.name}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              })
-            ) : (
-              <div className="text-center text-[10px] text-slate-400 py-3 font-serif">No profiles found</div>
-            )}
-          </div>
-        </aside>
-
-        {/* Chart Column */}
-        <main className="flex-grow min-w-0 flex flex-col items-center justify-start overflow-y-auto">
+        <main className="flex-1 min-w-0 flex flex-col items-center justify-start overflow-y-auto">
           <div className="bg-red-800 text-white px-5 py-2 rounded-full text-xs font-bold shadow flex items-center gap-1.5 mb-6 uppercase tracking-wider font-serif border border-amber-500/20">
             <span>📕</span> Lal Kitab Kalpurush Kundali (Aries Lagna)
           </div>

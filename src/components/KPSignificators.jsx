@@ -24,7 +24,7 @@ const PlanetBadge = ({ name, isStrong, isDecider }) => {
   }
 
   return (
-    <span 
+    <span
       className={`inline-flex items-center px-2 py-0.5 text-xs font-semibold rounded-md border shadow-sm ${style}`}
       title={isStrong ? "Strong Significator (Star-Level)" : (isDecider ? "Deciding Cusp Sub-Lord" : "Significator")}
     >
@@ -39,7 +39,7 @@ export default function KPSignificators({ cusps, planets }) {
 
   return (
     <div className="w-full space-y-6">
-      
+
       {/* Legend Panel */}
       <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex flex-wrap gap-4 text-xs items-center justify-between">
         <div className="flex items-center gap-2">
@@ -52,103 +52,102 @@ export default function KPSignificators({ cusps, planets }) {
         </div>
       </div>
 
-      {/* 12 House Significators Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-        {Object.values(significatorsMap).map((sig) => {
-          const h = sig.house;
-          return (
-            <div key={`house-card-${h}`} className="bg-white border border-slate-200 rounded-2xl p-5 shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between">
-              
-              {/* Header */}
-              <div className="border-b border-slate-100 pb-3 mb-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="font-serif font-black text-lg text-slate-800">House {h}</h4>
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wide">Cusp: {sig.cuspLongitude.toFixed(2)}°</span>
-                </div>
-                <div className="flex justify-between text-[10.5px] text-slate-500 mt-1 font-semibold">
-                  <span>Sign Lord: {sig.houseLord}</span>
-                  <span>Cusp Sub-Lord: {sig.cuspSubLord}</span>
-                </div>
-              </div>
+      {/* Significators Table Container */}
+      <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-x-auto">
+        <table className="w-full text-left border-collapse text-xs">
+          <thead>
+            <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-black uppercase tracking-wider">
+              <th className="p-4">House</th>
+              <th className="p-4 whitespace-nowrap">Cusp Longitude</th>
+              <th className="p-4 whitespace-nowrap">Sign Lord</th>
+              <th className="p-4 whitespace-nowrap">Cusp Sub-Lord</th>
+              <th className="p-4">A. Cusp Sub-Lord</th>
+              <th className="p-4">B. Sub-Lord Star</th>
+              <th className="p-4">C. Occupants</th>
+              <th className="p-4">D. House Lord Star</th>
+              <th className="p-4 min-w-[200px]">All Significators</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 text-slate-700">
+            {Object.values(significatorsMap).map((sig) => {
+              const h = sig.house;
+              return (
+                <tr key={`house-row-${h}`} className="hover:bg-slate-50/40 transition-colors">
+                  <td className="p-4 font-serif font-black text-sm text-slate-800">House {h}</td>
+                  <td className="p-4 font-semibold font-mono">{sig.cuspLongitude.toFixed(2)}°</td>
+                  <td className="p-4 font-semibold">{sig.houseLord}</td>
+                  <td className="p-4 font-semibold">{sig.cuspSubLord}</td>
 
-              {/* Levels breakdown */}
-              <div className="space-y-2.5 text-xs flex-grow">
-                
-                {/* Level A */}
-                <div className="flex justify-between items-start gap-1">
-                  <span className="text-slate-500 font-medium whitespace-nowrap">A. Cusp Sub-Lord:</span>
-                  <div className="flex flex-wrap gap-1 justify-end">
-                    {sig.levels.a.map(p => (
-                      <PlanetBadge key={`h${h}-A-${p}`} name={p} isDecider={true} />
-                    ))}
-                  </div>
-                </div>
+                  {/* Level A */}
+                  <td className="p-4 align-top">
+                    <div className="flex flex-wrap gap-1">
+                      {sig.levels.a.map(p => (
+                        <PlanetBadge key={`h${h}-A-${p}`} name={p} isDecider={true} />
+                      ))}
+                    </div>
+                  </td>
 
-                {/* Level B */}
-                <div className="flex justify-between items-start gap-1">
-                  <span className="text-slate-500 font-medium whitespace-nowrap">B. In Cusp Sub-Lord Star:</span>
-                  <div className="flex flex-wrap gap-1 justify-end">
-                    {sig.levels.b.length > 0 ? (
-                      sig.levels.b.map(p => (
-                        <PlanetBadge key={`h${h}-B-${p}`} name={p} isStrong={true} />
-                      ))
-                    ) : (
-                      <span className="text-slate-300 italic font-mono">-</span>
-                    )}
-                  </div>
-                </div>
+                  {/* Level B */}
+                  <td className="p-4 align-top">
+                    <div className="flex flex-wrap gap-1">
+                      {sig.levels.b.length > 0 ? (
+                        sig.levels.b.map(p => (
+                          <PlanetBadge key={`h${h}-B-${p}`} name={p} isStrong={true} />
+                        ))
+                      ) : (
+                        <span className="text-slate-300 italic font-mono">-</span>
+                      )}
+                    </div>
+                  </td>
 
-                {/* Level C */}
-                <div className="flex justify-between items-start gap-1">
-                  <span className="text-slate-500 font-medium whitespace-nowrap">C. House Occupants:</span>
-                  <div className="flex flex-wrap gap-1 justify-end">
-                    {sig.levels.c.length > 0 ? (
-                      sig.levels.c.map(p => (
-                        <PlanetBadge key={`h${h}-C-${p}`} name={p} />
-                      ))
-                    ) : (
-                      <span className="text-slate-300 italic font-mono">-</span>
-                    )}
-                  </div>
-                </div>
+                  {/* Level C */}
+                  <td className="p-4 align-top">
+                    <div className="flex flex-wrap gap-1">
+                      {sig.levels.c.length > 0 ? (
+                        sig.levels.c.map(p => (
+                          <PlanetBadge key={`h${h}-C-${p}`} name={p} />
+                        ))
+                      ) : (
+                        <span className="text-slate-300 italic font-mono">-</span>
+                      )}
+                    </div>
+                  </td>
 
-                {/* Level D */}
-                <div className="flex justify-between items-start gap-1">
-                  <span className="text-slate-500 font-medium whitespace-nowrap">D. In House Lord Star:</span>
-                  <div className="flex flex-wrap gap-1 justify-end">
-                    {sig.levels.d.length > 0 ? (
-                      sig.levels.d.map(p => (
-                        <PlanetBadge key={`h${h}-D-${p}`} name={p} isStrong={true} />
-                      ))
-                    ) : (
-                      <span className="text-slate-300 italic font-mono">-</span>
-                    )}
-                  </div>
-                </div>
+                  {/* Level D */}
+                  <td className="p-4 align-top">
+                    <div className="flex flex-wrap gap-1">
+                      {sig.levels.d.length > 0 ? (
+                        sig.levels.d.map(p => (
+                          <PlanetBadge key={`h${h}-D-${p}`} name={p} isStrong={true} />
+                        ))
+                      ) : (
+                        <span className="text-slate-300 italic font-mono">-</span>
+                      )}
+                    </div>
+                  </td>
 
-              </div>
+                  {/* Consolidated Significators */}
+                  <td className="p-4 align-top">
+                    <div className="flex flex-wrap gap-1">
+                      {sig.allSignificators.length > 0 ? (
+                        sig.allSignificators.map(p => {
+                          const isStrong = sig.levels.b.includes(p) || sig.levels.d.includes(p);
+                          const isDecider = sig.levels.a.includes(p);
+                          return (
+                            <PlanetBadge key={`h${h}-all-${p}`} name={p} isStrong={isStrong} isDecider={isDecider} />
+                          );
+                        })
+                      ) : (
+                        <span className="text-slate-400 text-xs italic">None</span>
+                      )}
+                    </div>
+                  </td>
 
-              {/* All Consolidated Significators */}
-              <div className="border-t border-slate-100 pt-3 mt-4">
-                <span className="block text-[9px] uppercase tracking-wider font-bold text-slate-400 mb-1.5">All Significator Planets</span>
-                <div className="flex flex-wrap gap-1">
-                  {sig.allSignificators.length > 0 ? (
-                    sig.allSignificators.map(p => {
-                      const isStrong = sig.levels.b.includes(p) || sig.levels.d.includes(p);
-                      const isDecider = sig.levels.a.includes(p);
-                      return (
-                        <PlanetBadge key={`h${h}-all-${p}`} name={p} isStrong={isStrong} isDecider={isDecider} />
-                      );
-                    })
-                  ) : (
-                    <span className="text-slate-400 text-xs italic">No active significators</span>
-                  )}
-                </div>
-              </div>
-
-            </div>
-          );
-        })}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
 
     </div>

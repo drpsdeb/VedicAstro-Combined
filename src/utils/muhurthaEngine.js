@@ -2,13 +2,13 @@ import { OfflineEphemeris, RASIS } from './ephemerisEngine';
 
 // Hindi names for the 8 Prahars of day and night
 export const PRAHAR_NAMES = [
-  "पूर्वान्ह (Purvanha)", 
-  "मध्यान्ह (Madhyanha)", 
-  "अपराह्न (Aparanha)", 
-  "सायंकाल (Sayankal)", 
-  "प्रदोष (Pradosh)", 
-  "निशीथ (Nishith)", 
-  "त्रियामा (Triyama)", 
+  "पूर्वान्ह (Purvanha)",
+  "मध्यान्ह (Madhyanha)",
+  "अपराह्न (Aparanha)",
+  "सायंकाल (Sayankal)",
+  "प्रदोष (Pradosh)",
+  "निशीथ (Nishith)",
+  "त्रियामा (Triyama)",
   "उषा (Usha)"
 ];
 
@@ -51,7 +51,7 @@ export const MUHURTHAS_INFO = [
   { name: "Naktanchara (नक्तंचर)", nature: "Inauspicious", ruler: "Raksasa", desc: "Secretive. Good for occult research, defense work, bad for transparent activities." },
   { name: "Varuna (वरुण)", nature: "Auspicious", ruler: "Water God", desc: "Healing. Good for health treatments, signing long-term water/shipping contracts." },
   { name: "Aryaman (अर्यमन्)", nature: "Auspicious", ruler: "Sun/Ancestors", desc: "Supportive. Favorable for house-warming, marriage, and family events." },
-  
+
   // Night Muhurthas
   { name: "Girish (गिरीश)", nature: "Auspicious", ruler: "Shiva", desc: "Quiet power. Ideal for meditation, spiritual retreats, and peaceful planning." },
   { name: "Ajapad (अजपाद)", nature: "Inauspicious", ruler: "Rudra", desc: "Sudden energy. Good for breaking old habits, bad for financial investments." },
@@ -127,28 +127,28 @@ const WEEKDAY_LORD_PLANET = ["Sun", "Moon", "Mars", "Mercury", "Jupiter", "Venus
  */
 export function getVedicDayInfo(date, lat, lon, tzone) {
   const calSunTimes = OfflineEphemeris.getSunTimes(date, lat, lon, tzone);
-  
+
   // Convert current time to hours
   const currentHour = date.getHours() + date.getMinutes() / 60 + date.getSeconds() / 3600;
   const sunriseHour = calSunTimes.sunriseFrac;
-  
+
   let targetDate = new Date(date);
   let isBeforeSunrise = currentHour < sunriseHour;
-  
+
   if (isBeforeSunrise) {
     targetDate.setDate(targetDate.getDate() - 1);
   }
-  
+
   // Calculate sun times for the Vedic day
   const targetSunTimes = OfflineEphemeris.getSunTimes(targetDate, lat, lon, tzone);
-  
+
   // Calculate next day's sun times to get the next Sunrise
   const nextDate = new Date(targetDate);
   nextDate.setDate(nextDate.getDate() + 1);
   const nextSunTimes = OfflineEphemeris.getSunTimes(nextDate, lat, lon, tzone);
-  
+
   const weekday = targetDate.getDay(); // 0 = Sunday, 1 = Monday, ...
-  
+
   return {
     vedicDate: targetDate,
     weekday,
@@ -168,15 +168,15 @@ export function getVedicDayInfo(date, lat, lon, tzone) {
  */
 export function calculateMuhurthaData(date, lat, lon, tzone) {
   const info = getVedicDayInfo(date, lat, lon, tzone);
-  
+
   const sunrise = info.sunriseFrac;
   const sunset = info.sunsetFrac;
   const nextSunrise = info.nextSunriseFrac;
   const weekday = info.weekday;
-  
+
   const dayDuration = sunset - sunrise;
   const nightDuration = nextSunrise + 24 - sunset;
-  
+
   // Helper to format fractional hours as hh:mm am/pm
   const formatHour = (h) => {
     let raw = h % 24;
@@ -194,17 +194,26 @@ export function calculateMuhurthaData(date, lat, lon, tzone) {
   const muhurthas = [];
   const mDayLen = dayDuration / 15;
   const mNightLen = nightDuration / 15;
-  
+
   // Day Muhurthas
   for (let i = 0; i < 15; i++) {
     const start = sunrise + i * mDayLen;
     const end = start + mDayLen;
+    
+    let nature = MUHURTHAS_INFO[i].nature;
+    let desc = MUHURTHAS_INFO[i].desc;
+    // Abhijit (8th Muhurtha, index 7) is inauspicious on Wednesday (weekday === 3)
+    if (i === 7 && weekday === 3) {
+      nature = "Inauspicious";
+      desc = "Not auspicious on Wednesdays (Budhavara) as it overlaps with Durmuhurtha.";
+    }
+
     muhurthas.push({
       index: i + 1,
       name: MUHURTHAS_INFO[i].name,
-      nature: MUHURTHAS_INFO[i].nature,
+      nature: nature,
       ruler: MUHURTHAS_INFO[i].ruler,
-      desc: MUHURTHAS_INFO[i].desc,
+      desc: desc,
       isNight: false,
       startHour: start % 24,
       endHour: end % 24,
@@ -212,7 +221,7 @@ export function calculateMuhurthaData(date, lat, lon, tzone) {
       endTimeStr: formatHour(end)
     });
   }
-  
+
   // Night Muhurthas
   for (let i = 0; i < 15; i++) {
     const start = sunset + i * mNightLen;
@@ -237,10 +246,10 @@ export function calculateMuhurthaData(date, lat, lon, tzone) {
   const choghadias = [];
   const cDayLen = dayDuration / 8;
   const cNightLen = nightDuration / 8;
-  
+
   const daySequence = DAY_CHOGHADIAS[weekday];
   const nightSequence = NIGHT_CHOGHADIAS[weekday];
-  
+
   // Day Choghadias
   for (let i = 0; i < 8; i++) {
     const start = sunrise + i * cDayLen;
@@ -260,7 +269,7 @@ export function calculateMuhurthaData(date, lat, lon, tzone) {
       endTimeStr: formatHour(end)
     });
   }
-  
+
   // Night Choghadias
   for (let i = 0; i < 8; i++) {
     const start = sunset + i * cNightLen;
@@ -287,10 +296,10 @@ export function calculateMuhurthaData(date, lat, lon, tzone) {
   const horas = [];
   const hDayLen = dayDuration / 12;
   const hNightLen = nightDuration / 12;
-  
+
   const weekdayLord = WEEKDAY_LORD_PLANET[weekday];
   const startIndex = HORA_RULERS_SEQ.indexOf(weekdayLord);
-  
+
   // Day Horas
   for (let i = 0; i < 12; i++) {
     const start = sunrise + i * hDayLen;
@@ -309,7 +318,7 @@ export function calculateMuhurthaData(date, lat, lon, tzone) {
       endTimeStr: formatHour(end)
     });
   }
-  
+
   // Night Horas
   for (let i = 0; i < 12; i++) {
     const start = sunset + i * hNightLen;
@@ -333,23 +342,31 @@ export function calculateMuhurthaData(date, lat, lon, tzone) {
   // 4. INAUSPICIOUS & AUSPICIOUS SPECIFIC SECTORS (For Dial representation)
   // ==========================================================================
   const octantLen = dayDuration / 8;
-  
+
   // Rahu Kaal
   const rahuStart = sunrise + RAHU_INDEX[weekday] * octantLen;
   const rahuEnd = rahuStart + octantLen;
-  
+
   // Gulika Kaal
   const gulikaStart = sunrise + GULIKA_INDEX[weekday] * octantLen;
   const gulikaEnd = gulikaStart + octantLen;
-  
+
   // Yamaganda Kaal
   const yamaStart = sunrise + YAMAGANDA_INDEX[weekday] * octantLen;
   const yamaEnd = yamaStart + octantLen;
-  
-  // Abhijit Muhurtha (8th Muhurtha of daytime)
-  const abhijitStart = sunrise + 7 * mDayLen;
-  const abhijitEnd = abhijitStart + mDayLen;
-  
+
+  // Abhijit Muhurtha: Centered exactly at True Noon (Midday)
+  // Abhijit spans 48 minutes total (24 minutes before and after True Noon)
+
+  // Add these debug logs to inspect the raw values:
+ // console.log("Debug - Sunrise Fraction:", sunrise, "Day Duration (Hours):", dayDuration);
+
+  const dayMidpoint = sunrise + (dayDuration / 2);
+
+  //console.log("Debug - Calculated Midpoint:", dayMidpoint);
+
+  const abhijitStart = dayMidpoint - 0.4; // 24 mins before
+  const abhijitEnd = dayMidpoint + 0.4;   // 24 mins after
   // Durmuhurthas (Weekday-specific)
   const durmuhurthas = DURMUHURTHA_INDICES[weekday].map(idx => {
     const start = sunrise + idx * mDayLen;
@@ -362,7 +379,7 @@ export function calculateMuhurthaData(date, lat, lon, tzone) {
       endTimeStr: formatHour(end)
     };
   });
-  
+
   // Pradosh Kaal (First 2.4 hours after Sunset)
   const pradoshStart = sunset;
   const pradoshEnd = sunset + 2.4; // 6 Ghatis
@@ -374,20 +391,20 @@ export function calculateMuhurthaData(date, lat, lon, tzone) {
   const jd = (info.vedicDate.getTime() / 86400000) + 2440587.5;
   const T = (jd - 2451545.0) / 36525.0;
   const ayan = 23.853055 + (1.396971 * T);
-  
+
   // Convert sunrise of Vedic day to a absolute timestamp Date
   const baseSunriseDate = new Date(info.vedicDate);
   baseSunriseDate.setHours(0, 0, 0, 0);
   baseSunriseDate.setTime(baseSunriseDate.getTime() + sunrise * 3600000);
-  
+
   let currentLagna = null;
-  
+
   // Sample every 3 minutes for 24 hours to find rising signs (480 steps)
   for (let i = 0; i <= 480; i++) {
     const sampleTime = new Date(baseSunriseDate.getTime() + i * 3 * 60000);
     const lagnaDeg = OfflineEphemeris.getTrueLagna(sampleTime, lat, lon, ayan);
     const rasiIdx = Math.floor(lagnaDeg / 30) % 12;
-    
+
     if (currentLagna === null) {
       currentLagna = {
         rasiIndex: rasiIdx,
@@ -414,7 +431,7 @@ export function calculateMuhurthaData(date, lat, lon, tzone) {
       };
     }
   }
-  
+
   if (currentLagna) {
     lagnas.push({
       rasiIndex: currentLagna.rasiIndex,
@@ -454,13 +471,13 @@ export function calculateMuhurthaData(date, lat, lon, tzone) {
     noonHour: info.noonFrac,
     dayDuration,
     nightDuration,
-    
+
     // Main tables
     muhurthas,
     choghadias,
     horas,
     lagnas: uniqueLagnas,
-    
+
     // Specific periods
     rahu: { start: rahuStart % 24, end: rahuEnd % 24, startStr: formatHour(rahuStart), endStr: formatHour(rahuEnd) },
     gulika: { start: gulikaStart % 24, end: gulikaEnd % 24, startStr: formatHour(gulikaStart), endStr: formatHour(gulikaEnd) },

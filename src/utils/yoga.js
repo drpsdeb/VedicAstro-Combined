@@ -2,7 +2,7 @@
 // 🧘 VEDIC ASTROLOGY YOGA RULES & CANCELLATIONS (YOGA BHANG) ENGINE
 // ============================================================================
 
-import { RASHI_LORDS, getBVRamanFunctionalDignity, getD9RasiIndex } from './ephemerisEngine';
+import { RASHI_LORDS, getBVRamanFunctionalDignity, getD9RasiIndex } from './ephemerisEngine.js';
 
 const EXALTATION_SIGNS = {
   Sun: 0,     // Aries

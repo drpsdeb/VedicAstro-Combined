@@ -4,6 +4,7 @@ import { serializeKPData, serializeKPChart } from '../utils/kpSerializer.js';
 import { fetchKPAiConsultation } from '../utils/kpAiService.js';
 import { getHouseSignificators } from '../utils/kpEngine.js';
 import { calculateKPDasas } from '../utils/kpDasaEngine.js';
+import AiReadingToolbar from './AiReadingToolbar';
 
 const PRESETS = [
   {
@@ -98,11 +99,16 @@ export default function KPAiConsultant({ cusps, planets, profile, geminiKey, lan
       // 2. Serialize chart data
       const computedChartData = serializeKPData(planets, cusps, significatorsMap);
 
-      // 3. Serialize chart + dasa periods into a clean, concise JSON string
-      const serializedChartString = serializeKPChart(computedChartData, dasaTree);
+      // 3. Prepare data for API
+      const chartDataPayload = {
+        ascendant: computedChartData.ascendant,
+        cusps: computedChartData.cusps,
+        planets: computedChartData.planets,
+        activeDasaPeriods: dasaTree
+      };
 
       // 4. Fetch Gemini Analysis
-      const res = await fetchKPAiConsultation(serializedChartString, question, language);
+      const res = await fetchKPAiConsultation(chartDataPayload, question, profile, language);
 
       if (res.error) {
         setError(res.error);
@@ -281,23 +287,18 @@ export default function KPAiConsultant({ cusps, planets, profile, geminiKey, lan
                 </div>
               </div>
 
-              <button
-                onClick={handleCopy}
-                className="flex items-center gap-1 px-2.5 py-1 text-[10px] font-bold text-slate-600 hover:text-slate-800 bg-slate-50 hover:bg-slate-100 rounded-lg border border-slate-200 transition-colors shadow-xs"
-                title="Copy report to clipboard"
-              >
-                {copied ? (
-                  <>
-                    <Check size={11} className="text-green-600" />
-                    Copied!
-                  </>
-                ) : (
-                  <>
-                    <Copy size={11} />
-                    Copy Report
-                  </>
-                )}
-              </button>
+              <AiReadingToolbar
+                text={result}
+                title={`KP Astrology Consultation: ${userQuestion?.slice(0, 40) || 'Query'}`}
+                profile={profile}
+                type="kp"
+                metadata={{
+                  preset: selectedPreset,
+                  question: userQuestion
+                }}
+                onRestore={(savedItem) => setResult(savedItem.text)}
+                compact={true}
+              />
             </div>
 
             {/* Formatted Markdown Box */}

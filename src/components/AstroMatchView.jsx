@@ -8,6 +8,7 @@ import { NAKSHATRAS, RASHI_LORDS, getPositionsForProfile, getD9RasiIndex, AstroE
 import SearchableDropdown from './SearchableDropdown';
 import { ShieldCheck, Flame, Clock, Hourglass, AlertCircle, Activity, Skull } from 'lucide-react';
 import PreciseCalculationToggle from './PreciseCalculationToggle';
+import AiReadingToolbar from './AiReadingToolbar';
 
 const ICON_MAP = {
   ShieldCheck,
@@ -242,7 +243,7 @@ export default function AstroMatchView({
   const sortedProfiles = useMemo(() => {
     if (!savedProfiles) return [];
     return [...savedProfiles]
-      .filter(p => p && p.name)
+      .filter(p => p && p.name && p.profileType !== 'mundane')
       .sort((a, b) => {
         const nameA = String(a.name).trim().toLowerCase();
         const nameB = String(b.name).trim().toLowerCase();
@@ -498,8 +499,9 @@ export default function AstroMatchView({
 
   const handleGenerateAISynthesis = async () => {
     if (!matchResult) return;
-    if (!geminiKey) {
-      setAiError("Please configure your Gemini API Key in the settings first.");
+    const activeKey = geminiKey || localStorage.getItem('geminiApiKey') || localStorage.getItem('gemini_api_key') || localStorage.getItem('API_KEY') || '';
+    if (!activeKey) {
+      setAiError("Please configure your Gemini API Key in the profile or settings first.");
       return;
     }
 
@@ -521,7 +523,7 @@ export default function AstroMatchView({
     const prompt = generateMatchSynthesisPrompt(matchState);
 
     try {
-      const response = await AstroEngine.callGemini(prompt, geminiKey, astroLevel, language);
+      const response = await AstroEngine.callGemini(prompt, activeKey, astroLevel, language);
       if (response.error) {
         setAiError(response.error);
       } else {
@@ -775,10 +777,7 @@ export default function AstroMatchView({
       {/* 🔮 MAIN CONTENT LAYOUT CONTAINER */}
       <div className="max-w-4xl mx-auto bg-white border border-amber-300 rounded-2xl shadow-xl p-6 md:p-10 mt-4">
         {/* Header Toolbar */}
-        <div className="flex flex-col sm:flex-row items-center justify-between border-b border-amber-100 pb-4 mb-6 gap-3">
-          <button onClick={onBack} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold transition-all transition-colors" title="Back to Dashboard">
-            ← Back to Dashboard
-          </button>
+        <div className="flex flex-col sm:flex-row items-center justify-end border-b border-amber-100 pb-4 mb-6 gap-3">
           <PreciseCalculationToggle />
         </div>
 
@@ -1111,6 +1110,20 @@ export default function AstroMatchView({
                   <div className="p-4 bg-[#fdfdf7] border border-amber-200 rounded-xl shadow-inner text-slate-700 font-serif leading-relaxed text-xs max-h-[360px] overflow-y-auto scrollbar-thin whitespace-pre-line">
                     {aiText}
                   </div>
+                  <AiReadingToolbar
+                    text={aiText}
+                    title={`Kundli Milan Report: ${matchResult?.boyDetails?.name || 'Partner A'} & ${matchResult?.girlDetails?.name || 'Partner B'}`}
+                    profile={matchResult?.boyDetails || null}
+                    type="match"
+                    metadata={{
+                      score: `${matchResult?.totalScore || 0}/${matchResult?.maxPoints || 36}`,
+                      partnerA: matchResult?.boyDetails?.name,
+                      partnerB: matchResult?.girlDetails?.name,
+                      mangalVerdict: matchResult?.mangalVerdict
+                    }}
+                    onRestore={(savedItem) => setAiText(savedItem.text)}
+                    className="pt-1"
+                  />
                   <div className="text-[9px] text-slate-400 leading-tight border-t border-slate-100 pt-2 italic">
                     Note: Astrological matching provides guidance on compatibility patterns. Personal efforts, mutual respect, and understanding shape the ultimate reality of any marriage.
                   </div>
@@ -1118,9 +1131,17 @@ export default function AstroMatchView({
               )}
 
               {!aiLoading && !aiText && !aiError && (
-                <p className="text-xs text-slate-500 italic text-center py-4">
-                  Click the button above to synthesize these scores into a holistic, human-readable relationship counseling report.
-                </p>
+                <div className="flex flex-col items-center justify-center gap-2 py-4">
+                  <p className="text-xs text-slate-500 italic text-center">
+                    Click the button above to synthesize these scores into a holistic, human-readable relationship counseling report.
+                  </p>
+                  <AiReadingToolbar
+                    text=""
+                    profile={matchResult?.boyDetails || null}
+                    type="match"
+                    onRestore={(savedItem) => setAiText(savedItem.text)}
+                  />
+                </div>
               )}
             </div>
 

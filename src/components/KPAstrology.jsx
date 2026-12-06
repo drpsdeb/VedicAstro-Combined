@@ -6,7 +6,6 @@ import KPGrid from './KPGrid.jsx';
 import KPSignificators from './KPSignificators.jsx';
 import FourStepAnalysis from './FourStepAnalysis.jsx';
 import KPPredictions from './KPPredictions.jsx';
-import PreciseCalculationToggle from './PreciseCalculationToggle.jsx';
 import KPAiConsultant from './KPAiConsultant.jsx';
 import KPInterpretation from './KPInterpretation.jsx';
 import KPTimingScreen from './KPTimingScreen.jsx';
@@ -84,9 +83,6 @@ export default function KPAstrology({ profile, savedProfiles, onSelectProfile, o
         <span className="text-4xl mb-4">⚠️</span>
         <h2 className="text-xl font-bold font-serif text-amber-850">No Birth Profile Loaded</h2>
         <p className="text-sm text-slate-600 mt-2 max-w-md">Please load a profile from the Profile Manager sidebar before accessing the Krishnamurti Paddhati (KP) Astrology dashboard.</p>
-        <button onClick={onBack} className="mt-6 px-5 py-2.5 bg-green-700 hover:bg-green-800 text-white rounded-xl font-semibold shadow-md transition-colors text-sm uppercase font-serif">
-          Go to Vedic Astrology
-        </button>
       </div>
     );
   }
@@ -198,7 +194,13 @@ export default function KPAstrology({ profile, savedProfiles, onSelectProfile, o
   const renderTabContent = () => {
     switch (activeTab) {
       case 'cusps_planets':
-        return <KPGrid cusps={kpData.cusps} planets={kpData.positions.planets} />;
+        return (
+          <KPGrid 
+            cusps={kpData.cusps} 
+            planets={kpData.positions.planets} 
+            lagnaDegree={kpData.positions.lagnaDegree ?? kpData.positions.lagna?.longitude} 
+          />
+        );
       case 'significators':
         return <KPSignificators cusps={kpData.cusps} planets={kpData.positions.planets} />;
       case 'four_step':
@@ -387,27 +389,6 @@ export default function KPAstrology({ profile, savedProfiles, onSelectProfile, o
         <div>
           <h2 className="text-2xl font-bold font-serif text-green-800">Krishnamurti Paddhati (KP) Astrology</h2>
           <p className="text-xs text-slate-500 mt-1">High-precision Placidus house division, 249 sub-lord mappings, and event promise matrix</p>
-        </div>
-        <div className="flex flex-wrap gap-2.5 items-center">
-          <PreciseCalculationToggle />
-          <select 
-            className="p-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-xs text-slate-800 outline-none cursor-pointer"
-            value={profile.id}
-            onChange={(e) => {
-              const selected = savedProfiles.find(p => p.id === e.target.value);
-              if (selected && onSelectProfile) onSelectProfile(selected);
-            }}
-          >
-            {savedProfiles.map(p => (
-              <option key={`sel-profile-${p.id}`} value={p.id}>{p.name}</option>
-            ))}
-          </select>
-          <button 
-            onClick={onBack}
-            className="px-4 py-2 border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-800 rounded-xl text-xs font-semibold shadow-sm transition-colors uppercase font-serif"
-          >
-            ← Back
-          </button>
         </div>
       </div>
 

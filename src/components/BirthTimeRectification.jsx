@@ -56,14 +56,17 @@ const renderRamanLines = (ramanText) => {
 const classifyYogas = (yList) => {
   const categories = {
     Raja: { title: "Raja & Dhana Yogas (Wealth & Power)", bg: "bg-amber-50 border-amber-200", text: "text-amber-800", border: "border-amber-100", icon: "Star", yogas: [] },
+    Spiritual: { title: "Spiritual & Sannyasa Yogas", bg: "bg-purple-50 border-purple-200", text: "text-purple-800", border: "border-purple-100", icon: "Sparkles", yogas: [] },
     Adhi: { title: "Dharma & Karuna Yogas (Wisdom & Virtue)", bg: "bg-emerald-50 border-emerald-200", text: "text-emerald-800", border: "border-emerald-100", icon: "Compass", yogas: [] },
     Arishta: { title: "Arishta & Daridra Yogas (Obstacles & Challenges)", bg: "bg-red-50 border-red-200", text: "text-red-800", border: "border-red-100", icon: "ShieldAlert", yogas: [] },
     General: { title: "General Placements & Strengths", bg: "bg-slate-50 border-slate-200", text: "text-slate-800", border: "border-slate-100", icon: "BarChart2", yogas: [] }
   };
 
   yList.forEach(y => {
-    const typeLower = String(y.type || '').toLowerCase();
-    if (typeLower.includes('raja') || typeLower.includes('dhana') || typeLower.includes('strength')) {
+    const typeLower = String(y.type || y.category || '').toLowerCase();
+    if (typeLower.includes('spiritual') || typeLower.includes('sannyas') || typeLower.includes('moksha') || typeLower.includes('vairagya')) {
+      categories.Spiritual.yogas.push(y);
+    } else if (typeLower.includes('raja') || typeLower.includes('dhana') || typeLower.includes('strength')) {
       categories.Raja.yogas.push(y);
     } else if (typeLower.includes('dharma') || typeLower.includes('karuna') || typeLower.includes('benefic') || typeLower.includes('protection')) {
       categories.Adhi.yogas.push(y);
@@ -378,12 +381,14 @@ export default function BirthTimeRectification({ birthProfile, onSymbolClick, on
       }
     }
 
-    return calculateYogas(rectifiedChart.planets, rectifiedChart.lagnaIndex, rectifiedChart.lagnaDegree, {
+    const classical = calculateYogas(rectifiedChart.planets, rectifiedChart.lagnaIndex, rectifiedChart.lagnaDegree, {
       gender: birthProfile?.gender || 'Male',
       isDay,
       navamsaLagnaIndex,
       navamsaPlacements
-    });
+    }) || [];
+    const spiritual = AstroEngine?.calculateSpiritualYogas ? (AstroEngine.calculateSpiritualYogas(rectifiedChart.planets, rectifiedChart.lagnaIndex, rectifiedChart.lagnaDegree) || []) : [];
+    return [...classical, ...spiritual];
   }, [rectifiedChart, birthProfile, timeDelta]);
 
   const classifiedYogas = useMemo(() => {
@@ -423,11 +428,6 @@ export default function BirthTimeRectification({ birthProfile, onSymbolClick, on
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-amber-800/10 pb-4 gap-4">
         <div className="flex items-center gap-3 text-left">
-          {onBack && (
-            <button onClick={onBack} className="p-1.5 hover:bg-amber-100/50 rounded-lg text-amber-900 transition-colors border border-amber-200/50" title="Back to Dashboard">
-              <ArrowLeft size={16} />
-            </button>
-          )}
           <div>
             <h2 className="text-xl font-bold font-serif text-amber-950 flex flex-wrap items-center gap-2">
               <Clock className="text-amber-600 animate-pulse animate-duration-1000" size={22} />

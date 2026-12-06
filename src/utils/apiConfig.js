@@ -7,7 +7,7 @@ export function getAuthHeaders() {
   }
 
   let base64Credentials = '';
-  const rawCreds = `${userId}:${apiKey}`;
+  const rawCreds = `${userId.trim()}:${apiKey.trim()}`;
 
   // Create base64 string
   if (typeof btoa === 'function') {
@@ -16,10 +16,7 @@ export function getAuthHeaders() {
     base64Credentials = Buffer.from(rawCreds).toString('base64');
   }
 
-  // --- ADD THIS RETURN STATEMENT ---
   return {
-    'Authorization': `Basic ${base64Credentials}`,
-    'x-api-key': apiKey,
-    'x-api-user': userId
+    'Authorization': `Basic ${base64Credentials}`
   };
 }

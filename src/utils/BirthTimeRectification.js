@@ -1,4 +1,4 @@
-import { getPositionsForProfile, getD9RasiIndex } from './ephemerisEngine';
+import { getPositionsForProfile, getD9RasiIndex, OfflineEphemeris } from './ephemerisEngine';
 
 /**
  * Calculates a rectified birth chart by adding a time delta in minutes to the original birth time.
@@ -45,7 +45,8 @@ export function getRectifiedChartData(originalBirthData, timeDeltaMinutes) {
         tzone: tz
     };
 
-    const chart = getPositionsForProfile(rectifiedProfile);
+    // ALWAYS USE OFFLINE EPHEMERIS FOR RECTIFICATION TASKS TO PREVENT SPAMMING APIS AND SYNC ISSUES DURING RENDERING/SLIDING
+    const chart = OfflineEphemeris.getPositions(localAdjusted, lat, lon);
     if (chart) {
         chart.profile = rectifiedProfile;
         chart.timeDelta = timeDeltaMinutes;
